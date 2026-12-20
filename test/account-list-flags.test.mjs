@@ -47,7 +47,7 @@ const cases = {
     await w.vault.addFound(digest, { addr: F, index: 3, key: null });
     const before = flags((await via("status")).accounts);
     const up = await via("upgradeWords");
-    await via("checkWords", up.digest, up.words);
+    await via("checkWords", up.digest, await via("showWords", PW, up.digest));
     return { before, after: flags((await via("status")).accounts), found: digest === digestOf(PHRASE) };
   },
   async remove(paid = 1) {

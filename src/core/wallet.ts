@@ -41,6 +41,7 @@ import { CHANGED, Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approv
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
+import { ShownWords } from "./shownwords.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
 import { fromPriv, seedOf } from "./account.js";
@@ -222,6 +223,8 @@ export class Wallet {
   private coinsSeen: { addr: string; free: number } | null = null;
   /** The upgrade's clicks where there is no session store (tests, the dev page); one change of them at a time. */
   private clicksMem: Record<string, Shown> = {};
+  /** The words a page was given against the password in this session (Wallet.showWords), whose copy checkWords takes. */
+  private readonly shownWords: ShownWords;
   private clickChain: Promise<unknown> = Promise.resolve();
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
   keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
@@ -306,6 +309,7 @@ export class Wallet {
       // The next unlock compares the hosts (rule H) and may read the rules again.
       sessionEnded: async () => {
         await this.inClickTurn(() => this.writeClicks(null)).catch((e: unknown) => console.warn("[wallet] the upgrade's clicks not cleared:", e));
+        await this.shownWords.forget().catch((e: unknown) => console.warn("[wallet] the words shown not cleared:", e));
         if (this.session) await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
         try { const g = await this.rulesGate(); if (g?.ran) await this.setRulesGate({ ...g, ran: false }); }
         catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
@@ -330,6 +334,7 @@ export class Wallet {
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
     }, () => this.vault.vaultIdNow);
     this.upgradeSeen = new UpgradeSeen(store);
+    this.shownWords = new ShownWords(session);
     this.upgrades = new Upgrades({
       store, rpc: () => this.rpc,
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
@@ -660,7 +665,16 @@ export class Wallet {
 
   // ── the upgrade of accounts (upgrade.ts), and its words (vault.ts) ──
   upgradeWords() { return this.vault.upgradeWords(); }
-  checkWords(digest: string, typed: string) { return this.vault.checkWords(digest, typed); }
+  /** The user's copy of the words `digest` names, taken only when this session gave them against the password
+   *  (showWords); taken, they are forgotten there. Else the same refusal as for words the wallet does not know, and
+   *  nothing is compared. */
+  async checkWords(digest: string, typed: string) {
+    if (!this.vault.accts) throw new Error("locked");
+    if (!(await this.shownWords.has(String(digest)))) throw new Error("this wallet did not show these words"); // MUTATE_COPY_UNSHOWN
+    const r = await this.vault.checkWords(String(digest), typed);
+    if (r.ok) await this.shownWords.forget(String(digest)).catch((e: unknown) => console.warn("[wallet] the words shown not forgotten:", e));
+    return r;
+  }
   /** Whether one machine alone names a key of `addr` that this wallet does not make (the kind "claimed", as the list
    *  reads it): the soft line under the balance and in Reveal key. Not known counts as no. */
   private claimedNow(addr: string): Promise<boolean> {
@@ -784,11 +798,13 @@ export class Wallet {
     }));
     return { rows, words: wordsKnown(keys, this.vault.digest) };
   }
-  /** Words this wallet knows, in full, against the password. */
+  /** Words this wallet knows, in full, against the password; an upgrade's words reach a page by this door alone
+   *  (test/upgrade-words-password.test.mjs), and their copy may then be entered (checkWords). */
   async showWords(password: string, digest: string): Promise<string> {
     await this.vault.checkPassword(password);
-    const words = this.vault.wordsOf(digest);
+    const words = this.vault.wordsOf(String(digest));
     if (words === null) throw new Error("this wallet does not know these words");
+    await this.shownWords.note(String(digest));
     return words;
   }
   /** One account of an approved run, whichever is open: `click` names the sum the page showed (upgradeFees), whose words

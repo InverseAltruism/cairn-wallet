@@ -166,7 +166,7 @@ try {
     const strict = strictStore(fakeIdbFactory()), OWN = "0x" + "4c".repeat(32), own = fromPriv(OWN).addr.toLowerCase(), COLD = "0x" + "c0".repeat(20);
     const first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store); useMadeKeys(first);
     await first.restore(P12, OLD_PW); await first.importAccount(OWN, "Own"); await first.vault.addNewKey(COLD, "ab".repeat(48), "Cold");
-    const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+    const { digest } = await first.upgradeWords(), words = await first.showWords(OLD_PW, digest); await first.checkWords(digest, words);
     const LATER = fromPriv("0x" + "4e".repeat(32)).addr.toLowerCase(); await first.importAccount("0x" + "4e".repeat(32), "Later");
     const { page, ctx } = await fresh({}, strict);
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
@@ -243,7 +243,7 @@ try {
     // that were never entered back; the storage lost; [Bring it back].
     const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
     await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
-    const up = await first.upgradeWords();
+    const named = await first.upgradeWords(), up = { ...named, words: first.vault.wordsOf(named.digest) };
     const { page, ctx } = await fresh({ used: new Set([num(1), num(2)]) }, strict);
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
     await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");

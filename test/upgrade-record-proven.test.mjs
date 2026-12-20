@@ -67,7 +67,7 @@ async function runCase(name) {
   bw.nameSpvForTest = chain();
   useMadeKeys(bw);
   await via("restore", PHRASE, PW);
-  const { digest, words } = await via("upgradeWords");
+  const { digest } = await via("upgradeWords"), words = await via("showWords", PW, digest);
   await via("checkWords", digest, words);
   /** The wallet's own record, sent on the page's click, as a block body writes it. */
   const send = async () => {

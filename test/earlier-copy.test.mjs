@@ -58,7 +58,7 @@ try {
   const old12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
   await first.restore(old12, PW);
   await first.importAccount(OWN, "Own"); await first.vault.addNewKey(COLD, SECRET, "Cold");
-  const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+  const { digest } = await first.upgradeWords(), words = await first.showWords(PW, digest); await first.checkWords(digest, words);
   first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(old12));
   const salt = first.vault.salt, before = JSON.stringify(await strict.get(strictNameOf(salt)));
   check(`(1) setup: the wallet took its 24 words over (${first.vault.mnemonic === FIXED_WORDS})`, first.vault.mnemonic === words && words === FIXED_WORDS);

@@ -32,7 +32,7 @@ async function run(more) {
   const { via, local } = await workerOn();
   await via("restore", P12, PW);
   const second = more ? (await via("addAccount")).addr.toLowerCase() : null;
-  const { digest, words } = await via("upgradeWords");
+  const { digest } = await via("upgradeWords"), words = await via("showWords", PW, digest);
   const checked = await via("checkWords", digest, words);
   await via("enter", LINE, { anyway: true });
   await via("removeAccount", A, PW);

@@ -45,9 +45,9 @@ async function toClipboard(text: string, b: HTMLElement): Promise<void> {
   try { await navigator.clipboard.writeText(text); b.textContent = lineOf("COPIED"); } catch { b.textContent = lineOf("COPY_FAILED"); }
   setTimeout(() => { b.textContent = was; }, 1_400);
 }
-/** The words `digest` names, against the password, in place of the button: `shown` takes them (the wallet's own words on
- *  the words' step, held by the flow), else they stand in a grid until the page is drawn again. */
-function reveal(b: HTMLElement, digest: string, shown?: (words: string) => void): void {
+/** The words `digest` names, against the password, in place of the button: they stand in a grid until the page is drawn
+ *  again. */
+function reveal(b: HTMLElement, digest: string): void {
   const form = document.createElement("form"), pw = document.createElement("input"), go = document.createElement("button"), err = document.createElement("p");
   pw.type = "password"; pw.placeholder = lineOf("PASSWORD"); pw.autocomplete = "current-password"; pw.setAttribute("aria-label", lineOf("PASSWORD"));
   go.className = "primary"; go.textContent = lineOf("SHOW"); err.className = "u-err"; err.setAttribute("role", "alert");
@@ -56,7 +56,6 @@ function reveal(b: HTMLElement, digest: string, shown?: (words: string) => void)
     e.preventDefault();
     try {
       const words: string = await workerCall("showWords", pw.value, digest);
-      if (shown) return shown(words);
       const grid = document.createElement("div");
       grid.className = "seed-grid u-words"; grid.innerHTML = seedGridHtml(words); err.remove(); form.replaceWith(grid);
     } catch (x) { err.textContent = saidOf(x instanceof Error ? x.message : String(x)); pw.select(); }
@@ -75,7 +74,6 @@ root.addEventListener("click", (e) => {
     case "copy": if (s.words) void toClipboard(s.words, b); break;
     // the clipboard is written over, so that the copy that is asked for next comes from where it was saved
     case "saved": navigator.clipboard?.writeText("").catch((x: unknown) => console.warn("[upgrade] the clipboard was not written over:", x)); void flow.saved(); break;
-    case "reveal-own": if (s.digest) reveal(b, s.digest, (w) => flow.revealed(w)); break;
     case "show": void flow.showAgain(); break;
     case "back": flow.back(); break;
     case "enter": void flow.enter(root.querySelector<HTMLTextAreaElement>("#u-copy")?.value ?? ""); break;
@@ -87,10 +85,11 @@ root.addEventListener("click", (e) => {
   }
 });
 root.addEventListener("submit", (e) => {
-  const form = e.target instanceof HTMLFormElement && e.target.dataset.act === "unlock" ? e.target : null;
-  if (!form) return;
+  const act = e.target instanceof HTMLFormElement ? e.target.dataset.act : undefined;
+  if (act !== "unlock" && act !== "show-words") return;
   e.preventDefault();
-  void flow.unlock(root.querySelector<HTMLInputElement>("#u-pw")?.value ?? "");
+  const password = root.querySelector<HTMLInputElement>("#u-pw")?.value ?? "";
+  void (act === "unlock" ? flow.unlock(password) : flow.showWords(password));
 });
 // A lock from the popup or by the clock: nothing secret stays on this page.
 chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined && flow.s.step !== "run") flow.toLocked(); });

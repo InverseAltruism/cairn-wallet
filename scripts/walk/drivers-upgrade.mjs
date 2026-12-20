@@ -109,17 +109,14 @@ async function openTicked(s, t, name, addrs, tag, { partial = false, ms = 900_00
   const step = await stepOf(up, [SURE(), OWN(), WORDS()]);
   return { p, page, up, rows, want, step };
 }
-/** From the words' step to the last click: the words shown (new ones as made, the wallet's own against the password) and
+/** From the words' step to the last click: the words shown against the password (new ones or the wallet's own) and
  *  their copy entered, or nothing when they were entered before. Returns the click that sends. */
-async function toClick(s, o, name) {
+export async function toClick(s, o, name) {
   const { up } = o, step = o.step;
   let words = null;
-  if (step === OWN()) {
-    await act(up, "reveal-own");
-    await s.typeSecret(up, 'form input[type="password"]', s.world.pw[name]);
-    await up.keyboard.press("Enter");
-  }
   if (step !== SURE()) {
+    await s.typeSecret(up, "#u-pw", s.world.pw[name]);
+    await up.keyboard.press("Enter");
     await up.waitForFunction(() => document.querySelectorAll(".seed-word").length === 24, null, { timeout: 30_000 });
     words = s.secret((await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" "));
     await act(up, "saved");

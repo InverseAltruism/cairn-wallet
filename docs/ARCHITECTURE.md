@@ -358,8 +358,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   balance and in Receive, and the soft line for a claim on the open account: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecordlist.test.mjs, test/elsewhere-dom.test.mjs).
 - `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
-  are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);
-  the user's whole copy is compared word for word (`checkWords`); then the words are marked checked, the phrase before
+  are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are named); a
+  page is given them only against the password (`Wallet.showWords`, the door every known phrase is shown by, whose
+  wrong password is the vault's one guarded answer), which notes their digest in `chrome.storage.session` until the
+  copy is taken or the session ends (`shownwords.ts`); the user's whole copy of words so shown, and of no others, is
+  compared word for word (`Wallet.checkWords`, test/upgrade-words-password.test.mjs); then the words are marked checked, the phrase before
   as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
   phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
   stopped) are taken over before any other change and at the unlock (test/words.test.mjs). The wallet's own 24 key an
@@ -1000,7 +1003,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
   out, `history.ts` `paymentWaiting`; that row is unticked until the user ticks it; the row of an account upgraded
   elsewhere carries `enterfield.ts`, which `upgrade.ts` keeps with its text across the page's redraws), the 24 words
-  (`upgradeWords`: the wallet's own where it made them, against the password, `showWords`, else 24 new ones), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
+  (`upgradeWords` names them: the wallet's own where it made them, else 24 new ones; the step shows them against the
+  password in its one field, `showWords`; a copy the worker refuses as not shown sends the page back to the step that
+  stands now), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
   one account after the other, each sending the sum's name only, each tick after the network's answer; each record

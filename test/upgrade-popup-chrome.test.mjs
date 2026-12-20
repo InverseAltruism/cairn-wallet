@@ -130,9 +130,9 @@ try {
     const [up] = await Promise.all([ctx.waitForEvent("page"), p.click("#upgrade-settings-go")]); up.on("pageerror", (e) => errors.push(e.message)); await up.waitForLoadState();
     check(`${t} (3) the row opens the upgrade's page in a tab of its own`, new URL(up.url()).pathname === "/upgrade.html");
     await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose"), null, { timeout: 20_000 });
-    // restored from its 12 words: the page shows 24 new ones at once, which he copies
+    // restored from its 12 words: the page shows 24 new ones against the password, which he copies
     await up.click('[data-act="words"]'); await up.waitForFunction((title) => document.querySelector("#u h1")?.textContent.includes(title), lineOf("WORDS_TITLE"), { timeout: 20_000 });
-    await up.waitForSelector(".seed-word");
+    await up.fill("#u-pw", PW); await up.keyboard.press("Enter"); await up.waitForSelector(".seed-word");
     const fresh = (await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
     check(`${t} (3) the page shows 24 new words, not the typed ones`, fresh.split(" ").length === 24 && fresh !== words);
     const low3 = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .seed-word, #u button")); small.push(...await up.evaluate(short, "#u button"));
