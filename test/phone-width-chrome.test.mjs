@@ -1,19 +1,24 @@
 // The popup and the approval window where a phone shows them, in Chrome: the approval window at 360 px in the light theme
 // and 430 px in the dark one, the popup at its own 360 px (popup.css `.page-popup`) in both.
 //   (1) the approval window, every request of test/helpers/approve-layout.mjs CASES with Details open: nothing wider than
-//       the window or clipped, every control a 44 px tap (its own box or the ::after popup.css gives it), no text under
-//       the tokens' smallest size (11 px), no two lines of text over each other, and a ring on each control keyboard
-//       focus reaches.
-//   (2) the popup, the same measures: the main screen, Settings, Accounts with a row open and the field for words or a
-//       key, and the four reviews (a send, a token send, a name's renewal, Merge coins).
+//       the window or clipped, every control a 44 px tap as hit-tested (test/helpers/pagecheck.mjs phoneFaults), no tap
+//       on one control's drawn box that lands on another, no text under the tokens' smallest size (11 px), no two lines
+//       of text over each other, and a ring on each control keyboard focus reaches.
+//   (2) the popup, the same measures: the main screen, Activity, Settings and its explorer picker, Accounts with a row
+//       open and scrolled under its head, the send form, the four reviews, the fee risen at Confirm (the line with
+//       [Review with this fee], then the review again; the approval window's line after Approve too), two requests
+//       waiting, Receive's line on an unnamed key; the field for words or a key spaced, its empty status line kept.
 //   (3) the four reviews in the approval window's form: the sentence that leads is the one the window says for what
-//       Confirm signs, the figure under it large, and each warning in view above Confirm, inside no closed disclosure.
+//       Confirm signs, the figure under it large, and each warning in view above Confirm, inside no closed disclosure
+//       (each sentence against what Confirm sends, in every case: test/review-sentence-dom.test.mjs).
 //   (4) motion: Details in the approval window and a list tab of the popup come in with an animation, and nothing runs
 //       under reduced motion.
-// Mutations (each red, the file restored after): popup.css's 44 px ::after rule removed -> (1) and (2) on every page with a
-// small control; `button, .btn-link` back at 40 px -> (1) on every request (Reject, Approve) and (2); the `.enter-field`
-// rule removed -> (2) Accounts (the field's line at 16 px over the label); the review's warning moved into a closed
-// <details> -> (3); a review's sentence slot dropped from popup.html -> (3); the Details animation removed -> (4).
+// Mutations (each red, popup.css restored after; the logs in the design pass's report): the 44 px ::after rule removed;
+// buttons back at 40 px; the `.enter-field` rule removed; a review's warning in a closed <details>; a review's sentence
+// slot dropped; the Details or the tab animation removed; and each tap cure undone: a sheet's Close reaching under its
+// head, Max at 30 px, the main view's entries holding their end, Details reaching down, an outcome's Details uncapped,
+// the pickers' rows under 44 px, the request band's rows 8 px apart, the field's empty status line taken off the
+// page, an outcome's Details reaching down over its button.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
@@ -27,7 +32,7 @@ import { short } from "../src/popup/clearsign.ts";
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
 const { check, done } = checker("the popup and the approval window at a phone's width:");
-const MEASURE = { minText: 11, overlap: true };
+const MEASURE = { minText: 11, overlap: true, taps: true };
 /** Every fault of the page as it shows now: the layout's, then the focus rings' after a key press. */
 async function faultsOf(page) {
   const out = await page.evaluate(phoneFaults, MEASURE);
@@ -92,22 +97,29 @@ try {
       await page.waitForSelector("#view-main:not([hidden])");
       await page.waitForFunction(() => !document.getElementById("balance").classList.contains("loading"));
       await measure(page, "the main screen");
+      await page.click("#btn-activity-t"); await measure(page, "Activity");
+      await page.click("#nav-home");
       await page.click("#nav-names");
       const tab = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.id === "names-tab").length);
       check(`${t}: (4) a list tab comes in with an animation (${tab})`, tab === 1);
       await page.click("#nav-home");
       await page.click("#btn-settings"); await page.waitForSelector("#settings:not([hidden])"); await measure(page, "Settings");
+      await page.click("#btn-explorer"); await page.waitForSelector("#explorer-menu:not([hidden])"); await measure(page, "Settings, the explorer picker");
+      await page.click("#btn-explorer");
       await page.keyboard.press("Escape");
       await page.click(".act-more"); await page.click("#btn-accts"); await page.waitForSelector("#accts-list [data-open]");
       await page.click("#accts-list [data-open]"); await measure(page, "Accounts, a row open, the field for words or a key");
+      // what scrolls under the sheet's head is not its Close
+      await page.evaluate(() => { document.getElementById("accts-panel").scrollTop = 60; }); await measure(page, "Accounts, scrolled under its head");
       const field = await page.evaluate(() => {
         const f = document.querySelector("#imp-acct-field .enter-field"), at = (el) => el.getBoundingClientRect(), [label, text, go, line] = ["label", "textarea", "button", "p"].map((s) => f.querySelector(s));
-        return { label: Math.round(at(text).top - at(label).bottom), button: Math.round(at(go).top - at(text).bottom), line: getComputedStyle(line).fontSize };
+        return { label: Math.round(at(text).top - at(label).bottom), button: Math.round(at(go).top - at(text).bottom), line: getComputedStyle(line).fontSize, empty: line.textContent === "", status: line.getAttribute("role"), boxed: line.getClientRects().length > 0 };
       });
-      check(`${t}: (2) the field for words or a key: label, field and button 8 px apart, its answer at the notes' 13 px (${JSON.stringify(field)})`, field.label >= 8 && field.button >= 8 && field.line === "13px");
+      check(`${t}: (2) the field for words or a key: label, field and button 8 px apart, its answer at the notes' 13 px, its empty status line kept on the page (${JSON.stringify(field)})`, field.label >= 8 && field.button >= 8 && field.line === "13px" && field.empty && field.status === "status" && field.boxed);
       await page.keyboard.press("Escape");
       // a send to an address never paid: the first-time warning
-      await page.click("#btn-send-t"); await page.fill("#s-to", RCPT); await page.fill("#s-amt", "0.5"); await page.click("#btn-send");
+      await page.click("#btn-send-t"); await page.fill("#s-to", RCPT); await page.fill("#s-amt", "0.5"); await measure(page, "the send form, Max in the amount");
+      await page.click("#btn-send");
       await page.waitForSelector("#send-confirm:not([hidden]) #c-warn:not([hidden])", { state: "attached" });
       await measure(page, "the send's review");
       const send = await review(page, ["#c-say", "#c-amt", "#c-warn", "#btn-send-confirm"]);
@@ -138,6 +150,46 @@ try {
       check(`${t}: (3) Merge coins leads with its sentence, what comes back large, its note in view above Confirm (${JSON.stringify(merge)})`,
         merge.say === reviewLine("MERGE", { n: 3 }) && merge.sayFirst && merge.figure >= 30 && merge.warning && merge.above);
       check(`${t}: no page error (${errors.join(" | ") || "none"})`, errors.length === 0);
+    } finally { await ctx.close(); }
+  }
+  // the fee risen between the review and Confirm (FEE_CHANGED): the popup's line with [Review with this fee] and the
+  // review shown again; the approval window's line above the request after Approve
+  const FEE_CHANGED = { ok: false, code: "FEE_CHANGED", fee: 3_000_000, done: false, error: "the fee changed" };
+  for (const colorScheme of ["light", "dark"]) {
+    const t = `popup, ${colorScheme}, 360 px`, settled = async (page) => { await page.waitForTimeout(900); return faultsOf(page); };
+    const { page, ctx } = await openWalletPage(browser, "popup", { ...popupBase, send: FEE_CHANGED }, { viewport: { width: 360, height: 600 }, colorScheme });
+    try {
+      await page.waitForSelector("#view-main:not([hidden])");
+      await page.click("#btn-send-t"); await page.fill("#s-to", RCPT); await page.fill("#s-amt", "0.5"); await page.click("#btn-send");
+      await page.waitForSelector("#send-confirm:not([hidden])"); await page.click("#btn-send-confirm");
+      await page.waitForSelector("#msg button");
+      let f = await settled(page);
+      check(`${t}: (2) the fee risen at Confirm, the line and [Review with this fee]: reads and works (${f.join("; ") || "nothing wide, clipped, small, crossed or without a ring"})`, f.length === 0);
+      await page.click("#msg button");
+      await page.waitForFunction(() => document.getElementById("c-fee")?.textContent === "0.03 CSD" && !document.getElementById("send-confirm").hidden);
+      f = await settled(page);
+      check(`${t}: (2) the review shown again with the fee now: reads and works (${f.join("; ") || "nothing wide, clipped, small, crossed or without a ring"})`, f.length === 0);
+    } finally { await ctx.close(); }
+    const [, queue] = CASES.find(([n]) => n === "send");
+    const w = await openWalletPage(browser, "approve", { ...approveBase, pending: queue, resolve: FEE_CHANGED }, { viewport: { width: colorScheme === "light" ? 360 : 430, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX }, colorScheme });
+    try {
+      await w.page.waitForFunction(() => document.getElementById("btn-approve")?.disabled === false, null, { timeout: 15_000 });
+      await w.page.click("#btn-approve");
+      await w.page.waitForSelector("#req > .check.caution");
+      await w.page.waitForFunction(() => document.getElementById("btn-approve")?.disabled === false, null, { timeout: 15_000 });
+      await settle(w.page);
+      const f = await faultsOf(w.page);
+      check(`approval window, ${colorScheme}: (1) send, the fee risen at Approve, its line above the request: reads and works (${f.join("; ") || "nothing wide, clipped, small, crossed or without a ring"})`, f.length === 0);
+    } finally { await w.ctx.close(); }
+  }
+  // two requests waiting: the band on the main screen
+  for (const colorScheme of ["light", "dark"]) {
+    const pending = [{ id: "p1", method: "send", origin: "https://dapp.example" }, { id: "p2", method: "signinWithCsd", origin: "https://cairn-substrate.com" }];
+    const { page, ctx } = await openWalletPage(browser, "popup", { ...popupBase, pending }, { viewport: { width: 360, height: 600 }, colorScheme });
+    try {
+      await page.waitForSelector("#pending:not([hidden])"); await page.waitForTimeout(600);
+      const f = await faultsOf(page);
+      check(`popup, ${colorScheme}, 360 px: (2) two requests waiting, the band: reads and works (${f.join("; ") || "nothing wide, clipped, small, crossed or without a ring"})`, f.length === 0);
     } finally { await ctx.close(); }
   }
   // Receive for an account whose new key the network does not name: the callout and its Details

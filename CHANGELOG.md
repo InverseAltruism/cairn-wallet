@@ -51,7 +51,11 @@
   under 11 px. The popup's own reviews (a send, a token send, a name's renewal, Merge coins) lead with the approval
   window's sentence for what Confirm signs over a large figure ("Send 0.5 CSD to 0x313131…3131.", "Merge 3 coins into
   one."); Merge coins puts what comes back first. A list tab, a picker and the approval window's Details come in with a
-  short motion, still under reduced motion. The approval window's buttons are 44 px and stand where they stood.
+  short motion, still under reduced motion. The approval window's buttons are 44 px and stand where they stood. A tap
+  meant for one control no longer lands on another: a sheet's close button takes no tap from what scrolls under its
+  head, Max takes none from the amount, an outcome's Details none from the sheet behind its line, and the request band's
+  buttons, the pickers' rows, Refresh and the approval window's Details each answer a whole 44 px tap. An outcome's
+  button ("Review with this fee", "Merge coins now") stands under its line and Details.
 - "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
   words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
   upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),

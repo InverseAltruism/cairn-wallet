@@ -537,8 +537,8 @@ export const approveLine = (key: ApproveLine, vars: Readonly<Record<string, stri
   fillParts(APPROVE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
 // The lead sentence of the popup's own reviews that the approval window has no line for (a send, a token send and a
-// name's renewal or pointing take APPROVE's), from the values the review shows and Confirm signs: `{n}` the coins one
-// merge spends.
+// name's renewal or pointing take APPROVE's): `{n}` the coins the merge's preview counts for one merge, as its row
+// shows them (Confirm selects the coins again).
 export const REVIEW = {
   MERGE: "Merge {n} coins into one.",
 } as const satisfies Record<string, string>;

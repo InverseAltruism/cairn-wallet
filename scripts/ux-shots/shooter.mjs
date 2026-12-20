@@ -52,8 +52,9 @@ export class Walk {
     return { status: 200, contentType: TYPES[extname(f)] ?? "application/octet-stream", body: readFileSync(f) };
   };
 
-  /** Opens `which` ("popup", "approve", "upgrade", "help-server") in a context of its own, in this walk's theme. */
-  async open(which, { hash = "", viewport = which === "popup" ? POPUP : TAB } = {}) {
+  /** Opens `which` ("popup", "approve", "upgrade", "help-server") in a context of its own, in this walk's theme. `worker`:
+   *  the page's channel to the worker, the real worker's unless a state needs one answer of it changed. */
+  async open(which, { hash = "", viewport = which === "popup" ? POPUP : TAB, worker = ask } = {}) {
     const stored = this.mode.stored;
     // The theme as the control stores it, and a count of the message bar's writes (`__msgs`), so a step can wait for
     // the message its click brings even when the text is the one shown before.
@@ -66,7 +67,7 @@ export class Walk {
       });
     };
     const { page, ctx } = await openWalletPage(this.browser, which, {}, {
-      viewport, colorScheme: this.mode.system, reducedMotion: this.mode.reduced ? "reduce" : undefined, worker: ask, serve: this.serve,
+      viewport, colorScheme: this.mode.system, reducedMotion: this.mode.reduced ? "reduce" : undefined, worker, serve: this.serve,
       init, initArg: stored, hash,
     });
     this.ctxs.push(ctx);
@@ -132,7 +133,7 @@ export class Walk {
   /** In a walk at a phone's width, what keeps the picture's page from reading and working there
    *  (test/helpers/pagecheck.mjs), for faults.json; the focus is checked after a key press, as a keyboard user has it. */
   async measure(page, flow, state) {
-    const faults = await page.evaluate(phoneFaults, { minText: MIN_TEXT, overlap: true });
+    const faults = await page.evaluate(phoneFaults, { minText: MIN_TEXT, overlap: true, taps: true });
     await page.keyboard.press("Shift");
     faults.push(...(await page.evaluate(focusFaults)));
     this.record.fault(flow, state, this.mode.name, page.viewportSize()?.width ?? 0, faults);
