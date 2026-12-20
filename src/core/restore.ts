@@ -347,6 +347,8 @@ export interface SearchesIo {
   words(digest: string): string | null;
   add(digest: string, f: Found): Promise<unknown>;
   finished(digest: string): Promise<void>;
+  /** A search of these words ended, finished or not; not after a reset. */
+  ended?(digest: string): void;
   /** What a search needs of the network now; aborted by a lock, a reset or a change of server. */
   net(): Omit<SearchIo, "hit" | "progress" | "signal" | "from" | "place" | "placed"> & { stop: AbortSignal };
   /** Where the places are kept; none: a search starts at the list's first record each time. */
@@ -382,7 +384,7 @@ export class Searches {
       state.again = r.again; state.unchecked = r.unchecked; state.why = r.why; state.reached = r.reached;
       if (r.why === null) await this.io.finished(digest); // MUTATE_FINISHED
     }).catch((e: unknown) => { console.warn("[wallet] the search for accounts ended:", e); state.why = stop.signal.aborted ? "stopped" : "servers"; })
-      .finally(() => { state.running = false; });
+      .finally(() => { state.running = false; if (gen === this.gen) this.io.ended?.(digest); });
     this.now = { state, stop, run };
     return state;
   }

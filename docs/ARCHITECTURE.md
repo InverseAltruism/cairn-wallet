@@ -174,8 +174,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   removal of the last account with an old key puts it back in its place, hidden. The list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
   it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
-  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
-  in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
+  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock and again when a search of the words ends,
+  only where the answer can hide it, and kept in memory; a search's hit on it counts as used at once
+  (test/restore-search-chrome.test.mjs); a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
   account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`). A first
   run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
   entered key is, `enterkey.ts`; `importNewKey`) makes a wallet without words, since the user saw none: the key's account

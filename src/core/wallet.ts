@@ -183,7 +183,7 @@ export class Wallet {
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
   readonly searches: Searches = new Searches({
-    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest),
+    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest), ended: (digest) => this.vault.searchEnded(digest),
     add: async (digest, f) => {
       const r = await this.vault.addFound(digest, f), k = this.forkRules.view(this.rpc).k;
       // The proof kept as a confirmation is the signer's against one machine's word; without it, that rule holds as before.

@@ -320,10 +320,11 @@ export class AccountVault {
     await this.store.set("active", Math.max(0, o.accts.findIndex((a) => same(a.addr, o.open))));
   }
 
-  /** Asks whether the words' first account was used, once an unlock, where the answer can take it off the list. */
-  private askFirst(): void {
+  /** Asks whether the words' first account was used, once an unlock, where the answer can take it off the list; `again`:
+   *  once more, unless it is known used. */
+  private askFirst(again = false): void {
     const o = this.state, f = o && firstOf(o), k = f?.addr.toLowerCase();
-    if (!o || !f || !k || o.accts.length === 1 || this.used.has(k) || this.askedUsed.has(k) || !mayHide(o, f)) return;
+    if (!o || !f || !k || o.accts.length === 1 || this.used.get(k) === true || (!again && (this.used.has(k) || this.askedUsed.has(k))) || !mayHide(o, f)) return;
     this.askedUsed.add(k);
     this.io.askUsed?.(f.addr);
   }
@@ -660,8 +661,16 @@ export class AccountVault {
     return s === null ? null : s.mnemonic && digestOf(s.mnemonic) === digest ? s.mnemonic : s.keys.phrases[digest]?.words ?? null;
   }
   addWords(words: string): Promise<{ digest: string }> { return addWords(this.turns, words); }
-  addFound(digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> { return addFound(this.turns, digest, f); }
+  /** A search's hit on the words' first account is a use: it is listed at once, not at the next unlock. */
+  async addFound(digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> {
+    const r = await addFound(this.turns, digest, f), first = this.state && firstOf(this.state);
+    if (first && same(first.addr, f.addr)) await this.noteUsed(f.addr, true); // MUTATE_HIT_USED
+    return r;
+  }
   searched(digest: string): Promise<void> { return searched(this.turns, digest); }
+  /** A search of the wallet's own words ended: whether their first account was used is asked again, since an answer of
+   *  this unlock may be missing or older than the search. */
+  searchEnded(digest: string): void { if (digest === this.digest) this.askFirst(true); } // MUTATE_SEARCH_ASKS_FIRST
 
   // ── account management (require unlocked) ──────────────────────────────────
   /** The accounts the list shows (listedOf); the vault keeps every one. */
