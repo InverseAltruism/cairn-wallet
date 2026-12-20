@@ -7,6 +7,8 @@
 //   (2) an address upgraded with other words: "other", nothing added; an address the node names no key for: "none".
 // Mutation (red): no generation of the words compared with the named key (MUTATE_BY_ADDRESS_TRIES) -> 1.
 // Run: npx tsx test/promise.test.mjs   (offline)
+// routes the second host itself: every request but the local node's is refused and counted here (`elsewhere`), which
+// the backup-host helper would answer before this stub sees it.
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
