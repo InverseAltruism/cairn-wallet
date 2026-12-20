@@ -634,14 +634,14 @@ export async function legacyProfiles(s, t) {
     await s.main(page, s.world.pw[f.name]);
     const after = await accountsOf(s, page);
     t.check(`${form}: after the update the wallet opens with the same accounts and labels`, JSON.stringify(after.map((a) => [lc(a.addr), a.label])) === JSON.stringify(before.map((a) => [lc(a.addr), a.label])), { before: before.length, after: after.length });
-    let seen = null;
+    let noCard = null;
     const card = await until(`${form}: the upgrade's card, once the headers are read to H`, async () => {
       const o = await popupOn(s, f.name, first);
       const shown = await o.page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 60_000 }).then(() => o.page.textContent("#upgrade-card-text"), () => null);
-      if (!shown) seen = { offer: await s.ask(o.page, "upgradeOffer").catch((e) => ({ error: e.message })), tip: await s.tip("n1"), shots: await s.shot(o.page, `legacy-${form}-no-card`) };
+      if (!shown) noCard = { offer: await s.ask(o.page, "upgradeOffer").catch((e) => ({ error: e.message })), tip: await s.tip("n1"), shots: await s.shot(o.page, `legacy-${form}-no-card`) };
       await o.page.close();
       return shown;
-    }, Boolean, 1_200_000, 10_000).catch((e) => { throw new Error(`${e.message.split(" (last:")[0]}; the worker's offer: ${JSON.stringify(seen?.offer)}, tip ${seen?.tip}, ${seen?.shots?.[0]?.file}`); });
+    }, Boolean, 1_200_000, 10_000).catch((e) => { throw new Error(`${e.message.split(" (last:")[0]}; the worker's offer: ${JSON.stringify(noCard?.offer)}, tip ${noCard?.tip}, ${noCard?.shots?.[0]?.file}`); });
     t.check(`${form}: the card offers the upgrade (the headers are read to H)`, [lineOf("CARD_ONE"), lineOf("CARD_MANY")].includes(card), card);
     out[form].card = card;
     out[form].sent = await sendsFrom(s, t, f.name, first, `${form}: the updated 0.3.7 profile's first account`);
