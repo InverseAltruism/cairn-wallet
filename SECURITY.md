@@ -831,7 +831,9 @@ two answers would read `KEY_NOT_FOUND`; nothing moves either way. Once a key rec
 refuses the old form for good, so where the wallet keeps its own key's record proven mined by its own headers (its
 upgrade confirmed, or a record a search of the phrase proved), that key signs in place of the old one against one
 machine's other key or "no key" and when no answer names a key; two machines agreeing still decide. Each case ends at worst in a refusal with nothing moved, for as long as that host's answer stands; every spend
-from H reads the key state again.
+from H reads the key state again. Accepted with the host-compromise class: on a first read, before two machines named
+a key, one host naming a higher tip decides the key, and the network's own `old_key` refusal does not end that, since
+the read it starts gets the same answer; each payment is refused, with nothing moved, while that host's answer stands.
 A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
 count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
 height case above, accepted the same way. One case is accepted:
