@@ -26,6 +26,7 @@ import { opKey } from "../src/core/coinverify.ts";
 import { inclusionMark } from "../src/core/inclusion.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("inclusion of sent transactions, from chain state:");
 const FEE = 1_000_000;
@@ -85,7 +86,7 @@ async function mkWallet(chain, rpc) {
   globalThis.fetch = chain.fetch;
   const store = memoryStore();
   const w = new Wallet(store);
-  const { addr } = await w.create("inclusion-pw");
+  const { addr } = await w.importKey(generate().privkey, "inclusion-pw");
   if (rpc) await w.setRpc(rpc);
   const rows = async () => (await store.get("txHistory:" + addr)) || [];
   const row = async (txid) => (await rows()).find((x) => x.txid === txid);

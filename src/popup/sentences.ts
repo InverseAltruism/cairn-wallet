@@ -108,7 +108,10 @@ export const SENTENCES = {
   SIGN_KEY_STATE: { text: "Could not read this account's new key from the network, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: this account has a new key only, and no server said which key the network holds for it now." },
   // An account with a new key only whose address the network names no key for (core/signer.ts KEY_NOT_NAMED,
   // accountkind.ts "unnamed"). A draft for the owner.
-  SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back, or the address is a new key's own, which this version does not send from." },
+  SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back." },
+  // An account at its new key's own address, whose spend would go into a block below the upgrade height (core/signer.ts
+  // KEY_TOO_EARLY). A draft for the owner.
+  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on; by the height this wallet read or holds, the next block is below it." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
@@ -166,7 +169,7 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
-  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED",
+  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -244,13 +247,6 @@ export const UPGRADE = {
   WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
-  // where the wallet's own 24 words were typed in at a restore (design section 4, "Whose words")
-  CHOOSE_TITLE: "Choose your words",
-  CHOOSE_LEAD: "This wallet's 24 words were typed in when it was restored. The accounts you upgrade will open with the words you choose here.",
-  CHOOSE_MINE: "Continue with my words",
-  CHOOSE_MINE_SUB: "Only you have ever seen them.",
-  CHOOSE_NEW: "Make new words",
-  CHOOSE_NEW_SUB: "Someone gave them to you, or someone else has seen them.",
   // 2. the words
   WORDS_TITLE: "Save these 24 words",
   WORDS_LEAD: "After the upgrade, these words open all the accounts you upgrade.",
@@ -379,7 +375,7 @@ export const UPGRADE = {
   KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
   KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
-  ENTER_NEW_FORM: "This is a new-form address. This version cannot send from it yet.",
+  ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
   KEY_COPY_ALL: "Copy everything, also the part after the @.",
   KEY_OLD: "Old private key",
   KEY_OLD_UNTIL: "Keep it for now. The account list says when you no longer need it.",
@@ -437,8 +433,8 @@ export const ONBOARD = {
   IMPORTED: "Key imported.",
   FIRST_NEW_KEY: "This account is opened by the private key you entered. Each new account gets a key of its own: save it from Reveal key.",
   KEY_HEAD: "Private key: this account only",
-  KEY_NOTE: "This key works until the account is upgraded. After that only the 24 words or the new private key open it.",
-  AFTER_CREATE: "This account uses today's kind of key. When its first coins arrive the wallet offers the upgrade (about 0.001 CSD).",
+  KEY_NOTE: "It opens this account and no other. The 24 words open every account.",
+  AFTER_CREATE: "This account has a post-quantum key from the start. It needs no upgrade.",
   ACK: "I saved the 24 words",
   RESTORED: "Wallet restored.",
   FIND_TITLE: "Finding your accounts",

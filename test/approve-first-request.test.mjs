@@ -52,6 +52,7 @@ import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { mountApproveWindow, loadApprove, flush, sleep } from "./helpers/approve-dom.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("the first request from a site, and the site a seal belongs to:");
 const ID = "cairnwallettestid";
@@ -142,7 +143,7 @@ mem.set("connectedOrigins", { [F]: { addr: "0x" + "00".repeat(19) + "01", ts: 1 
 await import("../src/background.ts");
 globalThis.chrome.runtime.onMessage = windowOnMessage;
 await flush();
-check("setup: a wallet", (await popup("create", "pw-first-request-1")).ok === true);
+check("setup: a wallet", (await popup("import", generate().privkey, "pw-first-request-1")).ok === true);
 me = String((await popup("status")).result.addr);
 
 const ask = () => String(registry.get("ap-ask").textContent);
@@ -416,7 +417,7 @@ async function revealCard(txid, origin) {
   await resolveAll(false);
   // The reset never waits on the list: with a write of it held, and with its deletion failing.
   const PW = "pw-first-request-2";
-  check("setup: a wallet again", (await popup("create", PW)).ok === true);
+  check("setup: a wallet again", (await popup("import", generate().privkey, PW)).ok === true);
   me = String((await popup("status")).result.addr);
   const R = "https://r.example";
   dapp("connect", {}, R); await flush();
@@ -429,7 +430,7 @@ async function revealCard(txid, origin) {
   check(`7. with a write of the list held, the reset completes at once (${Date.now() - t0} ms): the vault is gone and the wallet locked`, reset1.ok === true && !mem.has("vault") && st1.unlocked === false && st1.hasVault === false);
   holdSeen = false; release(); await flush(20);
   check(`7. ...and the held write, from before the reset, leaves nothing stored once the reset's deletion has run (${JSON.stringify(mem.get(SEEN))})`, !Object.hasOwn(seen(), R));
-  check("setup: a wallet again", (await popup("create", PW)).ok === true);
+  check("setup: a wallet again", (await popup("import", generate().privkey, PW)).ok === true);
   me = String((await popup("status")).result.addr);
   const R2 = "https://r2.example", Q = "https://q.example";
   dapp("connect", {}, R2); await flush();
@@ -445,7 +446,7 @@ async function revealCard(txid, origin) {
   dapp("connect", {}, R2); await flush();
   check("7. ...the site it held reads as new", (await queue()).at(-1)?.first === true);
   await resolveAll(false);
-  check("setup: a wallet again", (await popup("create", PW)).ok === true);
+  check("setup: a wallet again", (await popup("import", generate().privkey, PW)).ok === true);
   me = String((await popup("status")).result.addr);
   dapp("connect", {}, Q); await flush();
   await popup("resolve", (await queue()).at(-1).id, true, me);
@@ -497,7 +498,7 @@ async function revealCard(txid, origin) {
   await until(() => heldSets.length === 1);
   failSeenRemove = true;
   await popup("reset");
-  check("setup: a new wallet", (await popup("create", PW3)).ok === true);
+  check("setup: a new wallet", (await popup("import", generate().privkey, PW3)).ok === true);
   me = String((await popup("status")).result.addr);
   holdSeenSet = false; heldSets.shift()(); await flush(20);
   failSeenRemove = false;
@@ -513,7 +514,7 @@ async function revealCard(txid, origin) {
   await approveSignin(W2);   // its write waits behind W1's on the list's queue
   failSeenRemove = true;     // the reset's deletion is hygiene: nothing may rely on it
   await popup("reset");
-  check("setup: another new wallet", (await popup("create", PW3)).ok === true);
+  check("setup: another new wallet", (await popup("import", generate().privkey, PW3)).ok === true);
   me = String((await popup("status")).result.addr);
   holdSeenSet = false; heldSets.shift()(); await flush(20);
   failSeenRemove = false;
@@ -529,7 +530,7 @@ async function revealCard(txid, origin) {
 
   // ── 9. what runs while a reset is still clearing the consent map, or across a reset ──────────────────────────────
   const releaseSets = () => { while (heldSets.length) heldSets.shift()(); };
-  const newWallet = async () => { const ok = (await popup("create", PW3)).ok === true; me = String((await popup("status")).result.addr); return ok; };
+  const newWallet = async () => { const ok = (await popup("import", generate().privkey, PW3)).ok === true; me = String((await popup("status")).result.addr); return ok; };
   // R1: a send approved before the reset whose submit answers while the reset's consent write is in flight.
   {
     const S1 = "https://r1.example";

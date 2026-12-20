@@ -3,9 +3,11 @@
 // RED-FIRST: store the trimmed label uncapped (vault.ts AccountVault.label without the slice) and 1a-1c fail.
 // HONEST PATH: 2a-2c (a short label, an empty rename and the default label stay as before).
 // Run: node --import tsx test/account-label.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { Wallet, MAX_LABEL } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { checker } from "./helpers/check.mjs";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const { check, done } = checker("account labels are capped where they are stored:");
 const w = new Wallet(memoryStore());

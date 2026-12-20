@@ -13,13 +13,17 @@ import type { KeyState } from "./keystate.js";
  *  words given up; null: no old key here), and `guarded`: removing the account deletes a key the present words do not
  *  make (its old key, or a new private key saved for it), so it takes the password. */
 export type Holding = { readonly old: "words" | "key" | null; readonly guarded: boolean };
-/** The holding of an account whose old key comes from `old`, `saved` when a new private key was entered for it. */
-export const holding = (old: Holding["old"], saved: boolean): Holding => ({ old, guarded: old !== "words" || saved }); // MUTATE_GUARD
+/** The holding of an account whose old key comes from `old`, `saved` when a new private key was entered for it; `words`:
+ *  the wallet's present words make its new key (a new-form address of theirs), so they bring it back as they bring an old
+ *  key by number. */
+export const holding = (old: Holding["old"], saved: boolean, words = false): Holding => ({ old, guarded: !(old === "words" || words) || saved }); // MUTATE_GUARD
 
 /** How deep a record must lie, under headers the wallet verified, before its account reads "confirmed". */
 export const UPGRADE_DEPTH = 6;
 
 /** The kind of an account, `state` as the account list and the upgrade's page name it.
+ *  newForm: no old key is here, and the address is the own new-form address of a key the wallet holds, which spends it
+ *  from H with no key record: a new key from the start, never upgraded.
  *  old: the old key spends it; the network names no key and no record waits.
  *  again: as old, and this wallet's record before was not mined in time or may never have arrived: one is made again.
  *  upgrading: the old key is here, and this wallet's record waits or the key the network names is this wallet's and not
@@ -35,7 +39,7 @@ export const UPGRADE_DEPTH = 6;
  *  unread: it cannot be said now (`why`: the headers or the next block are not at H; H or K are not settled among the
  *  servers; no answer about the key, or one machine against what this wallet kept; the wallet is locked). */
 export type AccountKind =
-  | { state: "old" | "again" | "upgrading" | "newOnly" | "other" | "elsewhere" | "claimed" | "unnamed" }
+  | { state: "old" | "again" | "upgrading" | "newOnly" | "newForm" | "other" | "elsewhere" | "claimed" | "unnamed" }
   | { state: "confirmed"; height: number }
   | { state: "unread"; why: "headers" | "rules" | "no-answer" | "disputed" | "locked" };
 export type KindState = AccountKind["state"];
@@ -45,8 +49,9 @@ export type KindState = AccountKind["state"];
 export type From = { phrase: string } | "key" | "held";
 /** Why nothing signs: no answer names the key (KEY_UNREAD), the network names none for an account with a new key only
  *  (KEY_NOT_NAMED), the wallet makes none of the named key (KEY_NOT_FOUND, NO_PHRASE when it holds nothing a new key is
- *  made from), the wallet locked (LOCKED), a record of an account with no old key (SIGN_FAILED). */
-export type Refusal = "KEY_UNREAD" | "KEY_NOT_NAMED" | "KEY_NOT_FOUND" | "NO_PHRASE" | "LOCKED" | "SIGN_FAILED";
+ *  made from), the wallet locked (LOCKED), a record of an account with no old key (SIGN_FAILED), a spend of a new-form
+ *  address below H, where the network takes no new-form signature (EARLY). */
+export type Refusal = "KEY_UNREAD" | "KEY_NOT_NAMED" | "KEY_NOT_FOUND" | "NO_PHRASE" | "LOCKED" | "SIGN_FAILED" | "EARLY";
 /** Which secret signs: the old key, the new key the network names (its commitment and what makes it), or none. */
 export type SignWith = { by: "old" } | { by: "new"; commitment: string; from: From } | { by: "none"; refusal: Refusal };
 /** Who stands behind the answer about the key, a key named or none: two machines or more, one, a node on this computer
@@ -83,6 +88,9 @@ export interface KindInput {
   readonly proven?: boolean;
   /** The signing is of the wallet's own key record, which the old key alone signs. */
   readonly record?: boolean;
+  /** The address is the own new-form address of a key the wallet holds (walletkeys.ts isNewForm). Its key is `mine` where
+   *  the caller made it (the signer, Reveal key); without it the answer's `signWith` signs nothing. */
+  readonly newForm?: boolean;
   /** The commitment of the key this wallet holds as the account's own (the signer's host, signer.ts SpenderHost.ownKey),
    *  asked where one machine alone names another key or none for an account with a new key only: it signs when the
    *  wallet makes it, and the node decides. Two machines naming either still refuse. For an account with its old key,
@@ -95,7 +103,7 @@ export interface KindAnswer {
   readonly kind: AccountKind;
   readonly signWith: SignWith;
   readonly backing: Backing;
-  /** It may be shown as upgraded: the ring and "Post-quantum". */
+  /** It may be shown with the ring and "Post-quantum": an upgrade confirmed, or a new key from the start. */
   readonly upgraded: boolean;
   /** The headers' proof was not asked of the record the answer rests on (the named key this wallet's and deep enough, or
    *  one machine alone naming another key): ask it of this record and call again with `proven`. */
@@ -115,10 +123,18 @@ export function kindOf(i: KindInput): KindAnswer {
   };
   const since: AccountKind | null = own ? (own.mined === undefined ? { state: "upgrading" } : { state: "confirmed", height: own.mined }) : null;
   const answer = (kind: AccountKind, signWith: SignWith, prove: KindAnswer["prove"] = null): KindAnswer => ({
-    kind, prove, backing: net.key !== "unread" ? net.by ?? "none" : "none", upgraded: kind.state === "confirmed",
+    kind, prove, backing: net.key !== "unread" ? net.by ?? "none" : "none", upgraded: kind.state === "confirmed" || kind.state === "newForm",
     // A record is signed by the old key and by nothing else, whatever key the network names.
     signWith: i.record ? (i.old ? OLD : none("SIGN_FAILED")) : signWith, // MUTATE_KIND_RECORD_OLD_KEY
   });
+  // A new-form address the network names no key for, or was not read for: its own key spends it from H, and nothing
+  // before H. A key the network names for it (a later key record) is answered as for any address, below.
+  if (i.newForm && !i.old && (net.key === null || net.key === "unread")) { // MUTATE_NEW_FORM_KIND
+    const from = i.mine === undefined ? false : i.makes(i.mine);
+    const sign: SignWith = net.key === "unread" && net.why === "not-asked" ? none("EARLY") // MUTATE_NEW_FORM_EARLY
+      : from === undefined ? none("LOCKED") : from ? { by: "new", commitment: i.mine!, from } : none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE");
+    return answer({ state: "newForm" }, sign);
+  }
   if (net.key !== null && net.key !== "unread") {
     const keyed = net, { commitment, txid, height } = net.key, has = i.makes(commitment);
     if (has === undefined) return answer({ state: "unread", why: "locked" }, none("LOCKED"));

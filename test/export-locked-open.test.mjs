@@ -32,7 +32,9 @@ const cases = {
   async honest() {
     globalThis.fetch = async () => new Response("{}", { status: 503 });
     const { ask, via } = await workerOn();
-    const { mnemonic } = await via("create", PW), second = (await via("addAccount")).addr;
+    // Two accounts with an old key: a wallet made by Create has none (its accounts are new-form addresses).
+    const mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    await via("restore", mnemonic, PW); const second = (await via("addAccount")).addr;
     const open = await ask("export", [PW]);
     await via("lock");
     const locked = await ask("export", [PW]), named = await ask("export", [PW, deriveAccount(mnemonic, 0).addr]);

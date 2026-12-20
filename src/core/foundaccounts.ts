@@ -1,10 +1,11 @@
 // Words from elsewhere as the vault keeps them (vault.ts), and the accounts they open: the words a restore or the user
 // entered, each account a search found (restore.ts), and the end of that search. Changes of the vault, run in its turns
 // (VaultTurns).
-import { isValidMnemonic, normalizeMnemonic } from "./account.js";
+import { isValidMnemonic, normalizeMnemonic, seedOf } from "./account.js";
 import { digestOf, searchDone, searchMarked, type WalletKeys } from "./walletkeys.js";
+import { newAccountOf } from "./newkeys.js";
 import { enoughWords } from "./words.js";
-import type { Acct, VaultTurns } from "./vault.js";
+import type { Acct, Change, Open, VaultTurns } from "./vault.js";
 
 /** Words the user entered, kept beside the wallet's own: they open accounts and make none until the user chooses them
  *  (upgradewords.ts checkWords). Their accounts are looked for from here on, until a search has finished. */
@@ -19,12 +20,14 @@ export function addWords(t: VaultTurns, words: string): Promise<{ digest: string
 }
 
 /** Adds an account the words `digest` names open: with its old key when they make that by number (`index`), else with a
- *  new key only. One that is there keeps its name and its key. `key`: the key the network holds and the words make,
- *  which shows that the user has them right, so the wallet's own are not asked for again. */
-export function addFound(t: VaultTurns, digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> {
+ *  new key only: their new-form address of a number (`newAddress`), kept with its secret, or an upgraded one. One that is
+ *  there keeps its name and its key. `key`: the key the network holds and the words make, which shows that the user has
+ *  them right, so the wallet's own are not asked for again. */
+export function addFound(t: VaultTurns, digest: string, f: { addr: string; index: number | null; key: string | null; newAddress?: number; made?: string }): Promise<{ added: boolean }> {
   return t.change((now) => {
     const own = now.mnemonic !== null && digestOf(now.mnemonic) === digest, words = own ? now.mnemonic! : now.keys.phrases[digest]?.words, k = f.addr.toLowerCase();
     if (!words) throw new Error("this wallet does not know these words");
+    if (f.newAddress !== undefined) return addNewForm(t, now, digest, words, k, f.newAddress);
     const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
     const had = now.accts.find((x) => x.addr.toLowerCase() === k), label = t.label(undefined, had?.label ?? `Account ${now.accts.length + 1}`);
     const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label); // MUTATE_OLD_KEY_BY_NUMBER
@@ -37,8 +40,29 @@ export function addFound(t: VaultTurns, digest: string, f: { addr: string; index
     if (!key && !had) keys.accounts = { ...keys.accounts, [k]: { label } };
     const a: Acct | null = key ? (own ? key : { addr: key.addr, label, privkey: key.privkey, imported: true }) : had ? null : { addr: k, label, privkey: null };
     const accts = a ? t.placed({ ...now, accts: now.accts.filter((x) => x !== had) }, a).accts : now.accts;
-    return { next: { accts, keys, nextIndex: own ? Math.max(now.nextIndex, next) : now.nextIndex }, out: { added: !had } };
+    // In a wallet of 24 words the open account is their new-form number 0 until the search finds a used one, which then
+    // opens, as one found by its new-form address does (addNewForm). One of 12 stays on its first account, listed when used.
+    const opens = !had && own && enoughWords(words); // MUTATE_FOUND_NOT_OPENED
+    return { next: { accts, keys, nextIndex: own ? Math.max(now.nextIndex, next) : now.nextIndex, ...(opens ? { open: k } : {}) }, out: { added: !had } };
   }, { late: true });
+}
+
+/** `now` with the words' new-form address number `n`, `k`, kept as such with its secret; one that is there keeps its name
+ *  and gets them. */
+function addNewForm(t: VaultTurns, now: Open, digest: string, words: string, k: string, n: number): Change<{ added: boolean }> {
+  const seed = seedOf(words);
+  let made: { addr: string; secret: string };
+  try { made = newAccountOf(seed, n); } finally { seed.fill(0); }
+  if (made.addr !== k) throw new Error("these words do not open this account"); // MUTATE_NEW_FORM_UNCHECKED
+  const had = now.accts.find((x) => x.addr.toLowerCase() === k);
+  if (had && had.privkey !== null) return { next: null, out: { added: false } };
+  const label = had?.label ?? t.label(undefined, `Account ${now.accts.length + 1}`), kept = now.keys.secrets[k] ?? [];
+  const keys: WalletKeys = {
+    ...now.keys, secrets: kept.includes(made.secret) ? now.keys.secrets : { ...now.keys.secrets, [k]: [...kept, made.secret] },
+    accounts: { ...now.keys.accounts, [k]: { label: now.keys.accounts[k]?.label ?? label, source: { phrase: digest, index: n } } },
+  };
+  const accts = had ? now.accts : t.placed(now, { addr: k, label, privkey: null }).accts;
+  return { next: { accts, keys, ...(had ? {} : { open: k }) }, out: { added: !had } };
 }
 
 /** The search for the accounts of these words has finished; an unfinished one is remembered until then. */

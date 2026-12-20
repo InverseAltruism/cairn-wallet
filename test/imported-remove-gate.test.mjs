@@ -9,9 +9,11 @@
 //
 // MUTATION CONTRACT: the no-password and wrong-password refusal cases FAIL on 0.2.56 (the account is
 // simply removed). Session store wired so the auth guard is LIVE (bruteforce.test.mjs posture).
+import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { readFileSync } from "node:fs";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if (c) console.log("  ✓ " + n); };

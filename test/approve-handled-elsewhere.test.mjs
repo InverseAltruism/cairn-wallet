@@ -28,6 +28,7 @@ import { checker } from "./helpers/check.mjs";
 import { mountApproveWindow, loadApprove, flush, sleep } from "./helpers/approve-dom.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 import { CAIRNX_DOMAIN, TREASURY_ADDR, buildNameRenew } from "../src/core/cairnx.js";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("two views of one request:");
 const PW = "correct horse battery staple";
@@ -85,7 +86,7 @@ globalThis.fetch = async (url, init) => {
 await import("../src/background.js");
 globalThis.chrome.runtime.onMessage = windowOnMessage;
 await tick();
-check("setup: the popup channel creates a wallet", (await popup("create", PW)).ok === true);
+check("setup: the popup channel creates a wallet", (await popup("import", generate().privkey, PW)).ok === true);
 me = (await popup("status")).result.addr;
 const conn = dapp("connect", {});
 await tick(); await tick();

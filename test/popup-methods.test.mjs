@@ -37,19 +37,17 @@ const WORKER_AT_BASE = {
   pending: "host.pending()", openApproval: "host.openApproval()", resolve: "host.resolve(0,1,2,3,4)", history: "w.history()", sealClaim: "w.sealClaim(0,origin)",
   revealClaim: "w.revealClaim(0,=1)", sealedClaims: "w.sealedClaims()", unrevealedSeals: "w.unrevealedSeals(0)",
 };
-// Entries added since, each a plain forward, and whether it is a read: the screens of slices 1 to 5 (S1), and N's
-// new words on request.
+// Entries added since, each a plain forward, and whether it is a read: the screens of slices 1 to 5 (S1).
 const ADDED = {
   enter: ["w.enter(0,1)", "use"], findAccounts: ["w.findAccounts(0,1)", "use"], searchState: ["w.searchState()", "read"], savedKey: ["w.savedKey(0)", "use"],
   earlierWallet: ["w.earlierWallet()", "read"], restoreEarlier: ["w.restoreEarlier(0)", "use"],
-  newUpgradeWords: ["w.newUpgradeWords()", "use"],
   // F's search: [Look further] from a number, and an account of the words by its address (popup only, not a dApp method).
   addByAddress: ["w.addByAddress(0,1)", "use"],
   // The send sheet's Review: the least one payment may hold now (K91).
   paymentFloor: ["w.paymentFloor()", "use"],
 };
-// Entries whose route changed since: the click of a run carries the user's choice of typed-in words (N).
-const CHANGED = { upgradeFees: "w.upgradeFees(0,1,2,3)" };
+// Entries whose route changed since: none (the click's choice of typed-in words came and went with N and K90).
+const CHANGED = {};
 // The reads at f134a0a: background.ts READ_ONLY_METHODS then.
 const READS_AT_BASE = ["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"];
 // The cases of devshim.ts dispatch at f134a0a (beside heldHeight); seven of the worker's were missing.
@@ -74,7 +72,7 @@ function expected(spec, sent) {
 const names = Object.keys(POPUP_METHODS);
 const ROUTES = { ...WORKER_AT_BASE, ...CHANGED, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
 const missing = [...Object.keys(ROUTES), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in ROUTES));
-check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 88);
+check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 87);
 {
   const reads = [...POPUP_READS], notEntries = reads.filter((m) => !names.includes(m)), want = [...READS_AT_BASE, ...Object.entries(ADDED).filter(([, [, k]]) => k === "read").map(([m]) => m)].sort();
   check(`(1) each entry is a read or a use: the reads are the base's and the added reads (not entries: ${notEntries.join(", ") || "none"})`, notEntries.length === 0 && JSON.stringify(reads.sort()) === JSON.stringify(want));

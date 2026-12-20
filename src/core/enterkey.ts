@@ -22,8 +22,8 @@ export interface EnterIo {
   addNew(addr: string, secret: string): Promise<{ addr: string }>;
 }
 /** inUse: the key is the account's. notYet: the network names no key for it (its upgrade may still be waiting).
- *  newForm: the address is the key's own new-form address (newkeys.ts newAddressOf), which this version does not send
- *  from. unchecked: no answer that counts. old: an account's old key, not upgraded. upgraded: an old key of an account
+ *  newForm: the address is the key's own new-form address (newkeys.ts newAddressOf), which the key spends from H with no
+ *  key record (vault.ts addNewKey keeps it so). unchecked: no answer that counts. old: an account's old key, not upgraded. upgraded: an old key of an account
  *  that has a new one, which alone moves its coins. */
 export type Note = "inUse" | "notYet" | "newForm" | "unchecked" | "old" | "upgraded";
 /** What became of it; or what has to be answered first, with nothing stored: the address the key is for (`candidates`:
@@ -77,7 +77,6 @@ async function addNew(addr: string, secret: string, commitment: string, anyway: 
   if (privkey) await io.importOld(privkey).catch(alreadyHere);
   await io.addNew(addr, secret);
   if (now.commitment === commitment) return { ok: true, addr, note: "inUse" };
-  // Kept as any new key is: whether this version signs for a key's own address is not settled here.
   if (addr === own) return { ok: true, addr, note: "newForm" }; // MUTATE_NEW_FORM_NOTE
   return { ok: true, addr, note: now.commitment === null ? "notYet" : "unchecked" };
 }

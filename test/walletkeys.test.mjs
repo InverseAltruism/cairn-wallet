@@ -26,6 +26,7 @@
 // -> 7; MUTATE_REMOVE_ORDER, MUTATE_UNCHECKED_SAVE -> 6; MUTATE_OVER_UNREAD, MUTATE_NO_READ_BACK, MUTATE_EVERY -> 3; the mark joined the other way, secrets
 // taken from one copy -> 2; MUTATE_UNLOCK_AFTER_LOCK -> 5.
 // Run: npx tsx test/walletkeys.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { memoryStore } from "../src/core/storage.ts";
 import { KeyCopies, WALLET_KEYS_KEY, strictNameOf } from "../src/core/keycopies.ts";
@@ -34,6 +35,7 @@ import { AccountVault } from "../src/core/vault.ts";
 import { strictStore } from "../src/core/strictstore.ts";
 import { openWith, sealWith, sealNew } from "../src/core/keystore.ts";
 import { deriveAccount, fromPriv } from "../src/core/account.ts";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const { check, done } = checker("the second document, its copies and the accounts in it:");
 const P1 = "abandon ".repeat(11) + "about", P2 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
@@ -126,6 +128,8 @@ const docIn = async (r) => { r.failGet = false; const v = await r.store.get(NAME
   check("(3) a write that does not read back as written is no write", /not stored as written/.test(await new KeyCopies(liar.store, rig().store).save(full(), seal).then(() => "", (e) => e.message)));
 }
 // (4), (5)
+// Accounts with an old key by number: a wallet made by Create has new-form accounts, numbered apart.
+const OLD12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const PW = "pw-accounts-1", NEW = "0x" + "d4".repeat(20), NEW2 = "0x" + "e5".repeat(20), SECRET = "ab".repeat(48);
 const idle = async () => undefined;
 const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, holdingChanged: () => undefined, dropped: [], async dropHistoryOf(a) { this.dropped.push(a); } });
@@ -134,8 +138,15 @@ const names = (v) => v.accounts().map((a) => `${a.label}${a.holds.old === null ?
 const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("vault"), v.vaultKey));
 {
   const store = memoryStore(), session = memoryStore(), strict = memoryStore(), hooks = io(), v = vaultOn(store, session, strict, hooks);
-  const { addr: own, mnemonic: words } = await v.create(PW);
-  check("(4) a new wallet notes that it made its words, not yet entered, and nothing else", sameKeys(v.keys, { ...emptyKeys(), phrases: { [digestOf(words)]: { ...v.keys.phrases[digestOf(words)], words, made: true, mark: "unchecked", next: 1 } } }));
+  // A new wallet (Create): its words noted as made here, not yet entered; its account's new key and where it comes from;
+  // the words' first account with an old key off the list.
+  const made = vaultOn(memoryStore(), memoryStore(), memoryStore()), { addr: born, mnemonic: words } = await made.create(PW), d = digestOf(words);
+  check("(4) a new wallet notes its made words, its account's new key and where it comes from, the first old one off the list, nothing else", sameKeys(made.keys, {
+    ...emptyKeys(), phrases: { [d]: { ...made.keys.phrases[d], words, made: true, mark: "unchecked", next: 1 } }, secrets: { [born]: made.keys.secrets[born] },
+    accounts: { [born]: { label: "Account 1", source: { phrase: d, index: 0 } } }, hidden: { [deriveAccount(words, 0).addr.toLowerCase()]: true },
+  }) && made.keys.secrets[born]?.length === 1);
+  // A wallet of accounts with an old key by number (12 words), beside which an account with a new key only stands.
+  const { addr: own } = await v.restore(OLD12, PW);
   const one = memoryStore(), key1 = vaultOn(one, null, memoryStore()); await key1.importKey("0x" + "78".repeat(32), PW);
   check("(4) a wallet of one private key writes no second document", (await one.get(WALLET_KEYS_KEY)) === null);
   await v.addNewKey(NEW, SECRET, "Cold");
@@ -171,7 +182,7 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   check("(4) a reset deletes the document", (await store.get(WALLET_KEYS_KEY)) === null && (await store.get("vault")) === null);
 }
 {
-  const store = memoryStore(), strict = memoryStore(), v = vaultOn(store, null, strict), { mnemonic } = await v.create(PW);
+  const store = memoryStore(), strict = memoryStore(), v = vaultOn(store, null, strict), mnemonic = OLD12; await v.restore(mnemonic, PW);
   const bought = fromPriv("0x" + "77".repeat(32));
   await Promise.all([v.addAccount("Two"), v.importAccount(bought.privkey, "Bought"), v.addNewKey(NEW, SECRET, "N"), v.addNewKey(NEW2, SECRET, "M"), v.addAccount("Three")]);
   check(`(5) five changes at once: all there (${names(v)})`, names(v) === "Account 1,Two,Bought,Three,N*,M*");
@@ -211,7 +222,7 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   check("(5) a lock during an unlock's write stays a lock", w.accts === null);
 
   // the next number's private key was imported before
-  const x = vaultOn(memoryStore(), null, memoryStore()), m = (await x.create(PW)).mnemonic;
+  const x = vaultOn(memoryStore(), null, memoryStore()), m = OLD12; await x.restore(m, PW);
   await x.importAccount(deriveAccount(m, 1).privkey, "By hand"); await x.addAccount("Next");
   check("(5) a number whose address is in the list is skipped", x.accts.find((a) => a.label === "Next").index === 2 && new Set(x.accts.map((a) => a.addr)).size === 3);
   check("(5) the phrase is the one it was made with", v.mnemonic === mnemonic);
@@ -224,7 +235,7 @@ async function removing() {
   const on = (s, name) => ({ del: s.del, clear: s.clear, async get(k) { if (r.failGet && name === "strict") throw new Error("read failed"); return s.get(k); }, async set(k, v) { const w = `${name} ${k.split(":")[0]}`; r.log.push(w); if (r.failSet === w) throw new Error("disk full"); await s.set(k, v); } });
   Object.assign(r, { local: a, strict: b });
   r.open = async () => { const v = vaultOn(on(a, "local"), null, on(b, "strict")); await v.unlock(PW); return v; };
-  const v = vaultOn(on(a, "local"), null, on(b, "strict")); await v.create(PW);
+  const v = vaultOn(on(a, "local"), null, on(b, "strict")); await v.restore(OLD12, PW);
   const both = fromPriv("0x" + "79".repeat(32)); await v.importAccount(both.privkey, "Both"); await v.addNewKey(both.addr, SECRET); await v.addNewKey(NEW, "cd".repeat(32), "Cold");
   return Object.assign(r, { v, both: both.addr });
 }
@@ -357,7 +368,7 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   check("(8) joined: the misses and the hidden addresses of both", JSON.stringify([...j.missed[A][C1]].sort()) === JSON.stringify([D1, D2, "ee".repeat(32)].sort()) && j.missed[B][C1][0] === D2 && j.hidden[A] === true && j.hidden[B] === true && sameKeys(j, k) === false && sameKeys(joinKeys(j, j), j));
   check("(8) a document without them stays without them", !("missed" in joinKeys(full(), emptyKeys())) && !("hidden" in joinKeys(full(), emptyKeys())));
   // the vault of this release: such a document is read at the unlock, shown, and carried whole through its own writes
-  const store = memoryStore(), strict = memoryStore(), v = vaultOn(store, null, strict), { mnemonic: words } = await v.create(PW), D = digestOf(words);
+  const store = memoryStore(), strict = memoryStore(), v = vaultOn(store, null, strict), words = OLD12, D = digestOf(words); await v.restore(words, PW);
   const doc = { ...v.keys, accounts: { [NEW]: { label: "Later", source: { phrase: D, index: 3 } }, [NEW2]: { label: "Saved", source: "secrets" } }, secrets: { [NEW2]: [SECRET] }, search: { [D]: { done: false, place: 170_000 } }, missed: { [A]: { [C1]: [D1] } }, hidden: { [B]: true } };
   await new KeyCopies(strict, store).save(doc, { key: v.vaultKey, salt: v.salt, iter: v.iter }); await v.lock(); await v.unlock(PW);
   check(`(8) the vault opens it and lists every account (${names(v)})`, names(v) === "Account 1,Later*,Saved*" && v.keysProblem === null);

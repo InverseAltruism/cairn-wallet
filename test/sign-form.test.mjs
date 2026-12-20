@@ -34,7 +34,7 @@
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
-import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { PHRASE, stub, txOf } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -57,11 +57,6 @@ const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const keyOf = (addr, generation) => deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation });
 const commitmentOf = (key) => keyCommitment(hex(key.publicKey)).toLowerCase();
 // The codec Tx of a submitted node-JSON body, for its sighash.
-const txOf = (j) => ({
-  version: j.version, locktime: j.locktime, app: { type: "None" },
-  inputs: j.inputs.map((i) => ({ prevTxid: hex(i.prevout.txid), vout: i.prevout.vout, scriptSig: hex(i.script_sig) })),
-  outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
-});
 
 /** A wallet of PHRASE whose rules name `h` (null: none) and whose light client holds `held`, on a stub at `tipHeight`.
  *  `spv: false` leaves the light client to the wallet's own builder, unbuilt, on a header route as `headers` says. */

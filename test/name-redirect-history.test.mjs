@@ -12,6 +12,8 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+// Accounts with an old key by number: a wallet made by Create has new-form accounts, which sign nothing below H.
+const WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
 const { check, done } = checker("=== a send to a name keeps the name on its history row ===");
 const TO = "0x" + "31".repeat(20);
@@ -42,7 +44,7 @@ const SENDER = { id: "cairnwallettestid", url: "chrome-extension://x/popup.html"
 const popup = (method, ...args) => new Promise((res) => listener({ kind: "popup", method, args }, SENDER, res));
 await import("../src/background.ts");
 await new Promise((r) => setTimeout(r, 0));
-check("setup: the popup channel creates a wallet", (await popup("create", "correct horse battery staple")).ok === true);
+check("setup: the popup channel restores a wallet", (await popup("restore", WORDS, "correct horse battery staple")).ok === true);
 const me = (await popup("status")).result.addr;
 
 console.log("1. the row keeps the name");
@@ -65,7 +67,7 @@ for (const bad of ["visit evil.example", "<b>alice</b>", "a".repeat(40), 7, { na
 console.log("3. the token send keeps it too");
 {
   const w = new Wallet(memoryStore());
-  await w.create("correct horse battery staple");
+  await w.restore(WORDS, "correct horse battery staple");
   const t = await w.cairnxTransfer({ ticker: "TKN", amount: "5", to: TO, decimals: 0, name: "bob" });
   const row = (await w.history())[0];
   check(`(3) a token send with the name: its row carries it (${row?.name})`, t?.ok === true && row?.type === "tokenSend" && row.name === "bob");
@@ -74,7 +76,8 @@ console.log("3. the token send keeps it too");
 console.log("4. the transaction is unchanged");
 {
   const w = new Wallet(memoryStore());
-  const { mnemonic } = await w.create("correct horse battery staple");
+  const mnemonic = WORDS;
+  await w.restore(mnemonic, "correct horse battery staple");
   const w2 = new Wallet(memoryStore());
   await w2.restore(mnemonic, "correct horse battery staple");
   submits.length = 0;

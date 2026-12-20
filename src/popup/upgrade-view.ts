@@ -148,7 +148,7 @@ function stateTag(s: KindState): string {
     case "old": case "again": return tag(L("STATE_OLD"));
     case "unread": case "claimed": return tag(L("STATE_UNREAD"));
     case "elsewhere": case "other": return tag(L("STATE_AWAY"), "warn");
-    case "newOnly": case "unnamed": return "";
+    case "newOnly": case "newForm": case "unnamed": return "";
     default: return noSuchCase(s);
   }
 }
@@ -171,15 +171,6 @@ const opens = (s: FlowState): string => {
     ${whoAsks()}
     <div class="u-foot">${button("list", L("OPENS_COPY"))}${button("again", L("OPENS_MORE"))}</div>`;
 };
-/** Where the wallet's own 24 words were typed in at a restore: these, or new ones (design section 4, "Whose words"). */
-const choose = (): string => {
-  const choice = (act: string, title: UpgradeLine, sub: UpgradeLine): string => `<button type="button" class="u-row" data-act="${act}"><span class="u-who"><b>${L(title)}</b><small>${L(sub)}</small></span></button>`;
-  return `<h1>${L("CHOOSE_TITLE")}</h1>
-    <p class="lead">${L("CHOOSE_LEAD")}</p>
-    <div class="u-list">${choice("mine", "CHOOSE_MINE", "CHOOSE_MINE_SUB")}${choice("new-words", "CHOOSE_NEW", "CHOOSE_NEW_SUB")}</div>
-    ${whoAsks()}
-    <div class="u-foot">${button("back", L("BACK"))}</div>`;
-};
 /** The list as text, for the user's own notes: names, addresses and what opens them, no word and no key. */
 export function listText(o: NonNullable<FlowState["opens"]>): string {
   const what = (r: OpensRow): string => {
@@ -194,7 +185,7 @@ const STEPS: Record<FlowState["step"], (s: FlowState) => string> = {
   setup: () => `<h1>${L("NO_WALLET_TITLE")}</h1><p class="lead">${L("NO_WALLET")}</p>`,
   // What the unlock answered stands under the password, in the user's words.
   locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1><form data-act="unlock"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}"${s.error ? ` aria-invalid="true" aria-describedby="u-pw-err"` : ""} /><button class="primary"${s.busy ? " disabled" : ""}>${L("UNLOCK")}</button></form>${s.error ? `<p class="u-err" id="u-pw-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}`,
-  accounts, choose, words, enter, run, end, opens,
+  accounts, words, enter, run, end, opens,
 };
 /** The page for this state, under the line that names the upgrade; a step's error above its heading, but for the unlock's,
  *  which stands under its field. */

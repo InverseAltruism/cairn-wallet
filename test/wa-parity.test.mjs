@@ -42,6 +42,7 @@ import {
 } from "../src/vendor/cairnx-spv.js";
 import { proposeTx, addrFromPriv, signSighash, buildScriptSig, ctxid, vSighash, merkleRoot, rpcTxToTx, prevoutFor, pick, nodeBlockBody, holdCountAt, FILLER } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -240,7 +241,7 @@ function mkStub({ offerReply, clarvisReply = () => ({ ok: false, status: 404, js
   };
   return stats;
 }
-async function freshWallet(pw) { const w = new Wallet(memoryStore()); await w.create(pw); return w; }
+async function freshWallet(pw) { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, pw); return w; }
 // Drive the REAL fclaim-lane preflight (provenTermsMismatch + the payto/seller bind) with a tampered served offer.
 async function driveTermsFclaim(pw, served, outsFrom) {
   const w = await freshWallet(pw);

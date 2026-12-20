@@ -16,12 +16,12 @@
 //       before the wallet's own record; one server alone naming a key this wallet does not make is not "elsewhere"; made
 //       by a key this wallet does not have, with every key that was entered for it; the key not read: the last one found.
 //   (6) a new key with its own new-form address (newkeys.ts newAddressOf, pinned to the node's tool in
-//       test/newaddress.test.mjs), which the network names no key for: kept and said to be a new-form address this version cannot send from; the account reads "unnamed" on the
-//       list, in Receive and in Reveal key, and a payment from it is refused KEY_NOT_NAMED with nothing sent. Paired:
-//       the same key for another address is "not yet", as before.
+//       test/newaddress.test.mjs), which the network names no key for: kept as such (`source` "secrets"); the account
+//       reads "newForm" on the list, has no line in Receive, Reveal key shows the key in use, and a payment from it is
+//       signed in the new form under that key. Paired: the same key for another address is "not yet", as before.
 // Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY, MUTATE_NEW_NEVER_USED, MUTATE_TYPO_ONE_MACHINE -> 2;
 // MUTATE_ONE_CANDIDATE, MUTATE_CANDIDATE_ONE_MACHINE -> 1;
-// the old key's "already here" not caught (enterkey.ts alreadyHere) -> 4; MUTATE_NEW_FORM_NOTE, MUTATE_KIND_UNNAMED -> 6.
+// the old key's "already here" not caught (enterkey.ts alreadyHere) -> 4; MUTATE_NEW_FORM_NOTE, MUTATE_ENTERED_NEW_FORM (vault.ts: not kept as its own address) -> 6.
 // Run: npx tsx test/enterkey.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -108,7 +108,7 @@ try {
   // (4)
   {
     const key = { [A]: commitmentOf(keyOfSecret(S.slice(0, 64)).publicKey) }, both = await rig({ key }), r = await both.enter(OLD + S.slice(0, 64)), acct = both.w.vault.accts.find((x) => x.addr.toLowerCase() === A), shown = await both.w.showKeys(PW, A);
-    check(`(4) both keys at once: one account with both (${r.note})`, r.ok && r.note === "inUse" && both.w.vault.accts.length === 2 && acct.privkey === OLD && shown.old === OLD && shown.state === "inUse" && shown.now?.endsWith(`@${A}`));
+    check(`(4) both keys at once: one account with both (${r.note})`, r.ok && r.note === "inUse" && both.w.vault.accts.length === 3 && acct.privkey === OLD && shown.old === OLD && shown.state === "inUse" && shown.now?.endsWith(`@${A}`));
     const { w, enter } = await rig({ key: { [A]: C }, used: [A] }); await enter(keyLine(S, A)); await w.renameAccount(A, "Savings"); const first = w.accounts().find((x) => x.addr === A)?.holds.old === null, o = await enter(OLD), now = w.accounts().filter((x) => x.addr.toLowerCase() === A);
     check(`(4) an old key for an account that came with its new one alone joins it (${now.length} account, ${now[0].label})`, first === true && o.ok && now.length === 1 && now[0].holds.old !== null && now[0].label === "Savings" && (await w.showKeys(PW, A)).now === keyLine(S, A));
     let twice = ""; try { await w.enter(OLD); } catch (e) { twice = String(e.message); }
@@ -119,7 +119,8 @@ try {
   }
   // (5)
   {
-    const { w, net } = await rig(), me = w.addr().toLowerCase(), mine = of(W24, me), line = keyLine(seed48(W24, me), me); await w.upgradeState(me, true);
+    // the words' first account with an old key, used, which a restore of 24 words lists beside its new-form number 0
+    const first = deriveAccount(W24, 0).addr.toLowerCase(), { w, net } = await rig({ used: [first] }), me = first, mine = of(W24, me), line = keyLine(seed48(W24, me), me); await w.upgradeState(me, true);
     let wrong = ""; try { await w.showKeys("not it", me); } catch (e) { wrong = String(e.message); }
     const before = await w.showKeys(PW, me);
     check(`(5) the password is asked (${wrong}); an account not upgraded shows its old key`, wrong !== "" && before.state === "old" && before.now === null && before.old === deriveAccount(W24, 0).privkey);
@@ -143,10 +144,10 @@ try {
     const { w, s, enter } = await rig({ owner: OWN }), r = await enter(`${NEW48}@${OWN}`);
     check(`(6) a new key with its own address: kept, a new-form address (${r.note})`, r.ok && r.note === "newForm" && !r.same && w.accounts().some((x) => x.addr.toLowerCase() === OWN && x.holds.old === null));
     const kind = (await w.upgradeState(OWN, true)).state, away = await w.keysElsewhere(false), shown = await w.showKeys(PW, OWN);
-    check(`(6) its kind is "unnamed" on the list (${kind}), in Receive (${away.unnamed.join()}) and in Reveal key (${shown.state})`, kind === "unnamed" && away.unnamed.includes(OWN) && away.accounts.length === 0 && shown.state === "unnamed");
+    check(`(6) kept as its key's own address (${w.vault.keys.accounts[OWN]?.source}); its kind is "newForm" on the list (${kind}), no line in Receive (${away.unnamed.join()}), in use in Reveal key (${shown.state})`, w.vault.keys.accounts[OWN]?.source === "secrets" && kind === "newForm" && !away.unnamed.includes(OWN) && away.accounts.length === 0 && shown.state === "inUse" && shown.now === `${NEW48}@${OWN}`);
     await w.switchAccount(OWN);
-    const sent = await w.send(RCPT, 1e8, 1e6);
-    check(`(6) a payment from it: KEY_NOT_NAMED, nothing sent (${sent.code})`, sent.ok === false && sent.code === "KEY_NOT_NAMED" && s.submits.length === 0);
+    const sent = await w.send(RCPT, 1e8, 1e6), area = s.submits[0] ? parseSigArea(Uint8Array.from(JSON.parse(s.submits[0]).tx.inputs[0].script_sig)) : null;
+    check(`(6) a payment from it: signed in the new form under that key (${sent.ok ? "ok" : sent.code}; ${area?.form})`, sent.ok === true && new Set(s.submits).size === 1 && area?.form === "new" && commitmentOf(area.pub) === commitmentOf(keyOfSecret(NEW48).publicKey));
     const other = await rig({ used: [B] }), o = await other.enter(`${NEW48}@${B}`);
     check(`(6) honest path: the same key for another address is "not yet", as before (${o.note})`, o.ok && o.note === "notYet");
   }

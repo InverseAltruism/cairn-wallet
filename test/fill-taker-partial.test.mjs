@@ -20,6 +20,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { resolve, offer as offerRecord, deploy, mint, parseRecord, provenOfferTerms, requiredFillOutputs, tradeFee, epochOf, TREASURY_ADDR, FEE_BPS_V16, V29_HEIGHT, DEPLOY_FEE } from "../src/vendor/cairnx-spv.js";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("offer-id lane: a partial fill is sized against its proven running state:");
 let nextId = 1;
@@ -31,7 +32,7 @@ const S = "0x" + "5e".repeat(20);
 const W = 100_000_000n, MIN = 10_000_000n, GIVE = 100n;
 
 const w = new Wallet(memoryStore());
-const { addr } = await w.create("taker-partial-pw-123");
+const { addr } = await w.importKey(generate().privkey, "taker-partial-pw-123");
 const A = String(addr).toLowerCase();
 const h0 = V29_HEIGHT + 30_000;
 const tipNow = h0 + 6;

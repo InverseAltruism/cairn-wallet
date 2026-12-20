@@ -18,6 +18,7 @@ import { lowestChainHeight } from "../src/core/chainbound.js";
 import { describe } from "../src/popup/clearsign.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker();
 const origFetch = globalThis.fetch;
@@ -57,7 +58,7 @@ function tipStub(height) {
 }
 
 {
-  const st = memoryStore(); const w = new Wallet(st); await w.create("pw-clamp-12345");
+  const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, "pw-clamp-12345");
   await st.set("spvNodeTipFloor", 47_000);
   tipStub(40_000);
   const got = (await w.cairnxNameRenewQuote(NAME)).fee;
@@ -65,7 +66,7 @@ function tipStub(height) {
   check("...and NOT the obsolete pre-V24 tier (the burn the clamp closes)", got !== feeDeflated);
 }
 {
-  const st = memoryStore(); const w = new Wallet(st); await w.create("pw-fresh-12345");
+  const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, "pw-fresh-12345");
   tipStub(40_000); // fresh install: no floor; the release anchor still raises the served tip
   const got = (await w.cairnxNameRenewQuote(NAME)).fee;
   const atAnchor = Number(nameRegFee(NAME, buildFeeHeight(SPV_NEWEST)));
@@ -74,7 +75,7 @@ function tipStub(height) {
 // The wallet's own Renew of "abc" on a fresh install at a served tip of 39,000: 15 CSD at any height this release can
 // see, 5 CSD at 39,000, which the resolver refuses after the fee left.
 {
-  const st = memoryStore(); const w = new Wallet(st); await w.create("pw-abc-12345");
+  const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, "pw-abc-12345");
   tipStub(39_000);
   const got = (await w.cairnxNameRenewQuote("abc")).fee;
   check(`"abc" at a served tip of 39,000, floor 0, is priced 1,500,000,000 base units (got ${got})`, got === 1_500_000_000 && got === Number(nameRegFee("abc", buildFeeHeight(SPV_NEWEST))));
@@ -131,7 +132,7 @@ check("a negative tip is not a height -> null", feePricingTip(-1, 0) === null);
 // The BUILD site is where the trap bites: with a degenerate tip and no floor, the wallet's own Renew
 // button must REFUSE, not price the cheapest tier and sign an underpaid treasury output.
 {
-  const st = memoryStore(); const w = new Wallet(st); await w.create("pw-degen-12345");
+  const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, "pw-degen-12345");
   // FUNDED on purpose: under the norm-to-0 mutation this wallet has more than enough to pay a
   // cheapest-tier treasury output, so "nothing was broadcast" is the BURN, seen, not an artifact of an
   // empty wallet refusing for an unrelated reason.
@@ -165,7 +166,7 @@ console.log(`\nPAIRED HAPPY-PATH (W5): fresh install, live tip ${LIVE_TIP}, floo
 {
   const expectFee = Number(nameRegFee(NAME, buildFeeHeight(LIVE_TIP)));
   check("the clamp is a pass-through at a healthy live tip", feePricingTip(LIVE_TIP, 0, lowestChainHeight(0)) === LIVE_TIP);
-  const st = memoryStore(); const w = new Wallet(st); await w.create("pw-live-tip-12345");
+  const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, "pw-live-tip-12345");
   const coins = [mkCoin(30_00000000)];   // funds the 15 CSD lease + the 0.25 CSD anchor
   const submits = [];
   globalThis.fetch = async (url, init) => {

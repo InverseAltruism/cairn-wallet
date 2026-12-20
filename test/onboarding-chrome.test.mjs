@@ -13,7 +13,8 @@
 //       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
 //       cannot bring back is said in general, and the search of the words it held starts. Honest: a profile with no
 //       such copy shows no line.
-//   (6) after "Create": the sentence on today's kind of key, the key's own note, the tick box for the words, and who asks
+//   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
+//       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
 //   (7) the lock: a refused unlock and an honest one each leave the password field empty; the honest one unlocks.
 // Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
@@ -194,9 +195,11 @@ try {
     const { page, ctx } = await fresh();
     await page.fill("#setup-pw", PW); await page.click("#btn-create");
     await page.waitForSelector("#view-backup:not([hidden])", { timeout: 30_000 });
-    check("(6) after Create: today's kind of key, the key's note, the tick box for the words, who asks for words",
+    check("(6) after Create: a post-quantum key from the start, the key's note, the tick box for the words, who asks for words",
       (await textOf(page, "backup-after")) === onboardLine("AFTER_CREATE") && (await textOf(page, "backup-key-note")) === onboardLine("KEY_NOTE")
       && (await textOf(page, "ack-backup-text")) === onboardLine("ACK") && (await textOf(page, "backup-who")) === ENTRY.WHO_ASKS && (await page.$$(".seed-word")).length === 24);
+    const line = await textOf(page, "backup-priv");
+    check(`(6) the account's key is its new private key, 96 characters @ its address (${line.length} characters)`, /^[0-9a-f]{96}@0x[0-9a-f]{40}$/.test(line));
     await page.check("#ack-backup"); await page.click("#btn-backup-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     check("(6) [Continue]: the words and the key leave the page", (await page.$$(".seed-word")).length === 0 && (await textOf(page, "backup-priv")) === "");

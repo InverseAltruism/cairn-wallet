@@ -15,6 +15,7 @@ import { A1, A2, B } from "../src/core/sources.js";
 import { sentenceKeyOf } from "../src/popup/sentences.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== a redirect on a payment ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -26,7 +27,7 @@ const ACCEPTED = { ok: true }, REFUSED = { ok: false, err: "feerate too low (0 <
 async function sendWith(submit) {
   const hops = [], submits = [];
   const w = new Wallet(memoryStore());
-  await w.create("super-secret-pw");
+  await w.importKey(generate().privkey, "super-secret-pw");
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url), origin = new URL(u).origin;
     if (u.startsWith("https://hop.example/")) { hops.push(u); return json(200, ACCEPTED); }

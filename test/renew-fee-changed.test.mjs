@@ -9,13 +9,14 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { nameRegFee, buildFeeHeight, TREASURY_ADDR, V24_HEIGHT } from "../src/vendor/cairnx-spv.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("renewal: the reviewed fee or FEE_CHANGED:");
 const TIP = 67_500, NAME = "alice";
 const coin = mkCoin(2_000_000_000);
 const submits = [];
 const w = new Wallet(memoryStore());
-const { addr: ME } = await w.create("pw-renew-fee-123");
+const { addr: ME } = await w.importKey(generate().privkey, "pw-renew-fee-123");
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u.includes("/cairnx/name/")) return { ok: true, status: 200, json: async () => ({ name: NAME, owner: ME }) };

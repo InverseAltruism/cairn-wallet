@@ -5,7 +5,7 @@
 //   (1) the first run makes a wallet without words: no recovery phrase, nothing to export as one.
 //   (2) "New account" adds a random key marked unsaved; [I saved it] (savedKey) takes the mark away.
 //   (3) honest: a first run with a 64-character key keeps its random new account and its mark; a wallet made by Create
-//       adds the next account of its words, with no mark.
+//       adds the next account of its words (their new-form address number 1), with no mark.
 // Mutation (red): importNewKey making 24 words as Create does (the vault's phrase) -> 1, 2.
 // Run: npx tsx test/first-run-new-key-new-account.test.mjs   (offline)
 // routes the second host itself
@@ -14,9 +14,9 @@ import { stub } from "./helpers/signrig.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
-import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
+import { commitmentOf, keyOfPhrase, newAccountOf } from "../src/core/newkeys.ts";
 import { keyLine, seedOfWords } from "../src/core/keyforms.ts";
-import { deriveAccount, fromPriv } from "../src/core/account.ts";
+import { fromPriv, seedOf } from "../src/core/account.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 
 const { check, done } = checker("New account after a first run with a new private key:");
@@ -55,6 +55,7 @@ try {
   check("(3) honest: a first run with a 64-character key: its new account marked unsaved, as before", await markOf(oldAdded));
   await fresh();
   const created = await via("create", PW), next = (await via("addAccount")).addr;
-  check("(3) honest: a wallet made by Create adds the next account of its words, with no mark", next === deriveAccount(created.mnemonic, 1).addr && !(await markOf(next)));
+  const seed = seedOf(created.mnemonic), second = newAccountOf(seed, 1).addr; seed.fill(0);
+  check("(3) honest: a wallet made by Create adds the next account of its words, its new-form address number 1, with no mark", next === second && !(await markOf(next)));
 } finally { globalThis.fetch = origFetch; }
 done("first-run-new-key-new-account");

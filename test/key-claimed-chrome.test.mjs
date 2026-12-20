@@ -23,7 +23,8 @@ const browser = await launchOrSkip();
 if (!browser) process.exit(0);
 const { check, done } = checker("the soft line while one server alone names another key, through the real worker:");
 const H = 50_000, K = 40_000, PW = "pw-claimed-chrome-1", TIP = H + 20, OTHER = "0x" + "0f".repeat(32), json = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
-const WORDS = generateMnemonic(wordlist, 256), LINE = sentenceOf("KEY_CLAIMED").text;
+// A wallet of 12 words: its first account has an old key by number (24 words make a new-form account).
+const WORDS = generateMnemonic(wordlist, 128), LINE = sentenceOf("KEY_CLAIMED").text;
 const { ask, wallet: w } = await realWorker();
 const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(`${m}: ${r?.error}`); return r.result; };
 /** What A2's node names: no answer, or no key (it disagrees with A1, which names OTHER). */

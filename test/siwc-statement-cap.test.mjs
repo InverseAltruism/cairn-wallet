@@ -14,11 +14,12 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { siwcDigest } from "../src/core/siwc.js";
 import { verifyDigest } from "../src/vendor/cairnx-spv.js";
+import { generate } from "../src/core/account.js";
 
 const ORIGIN = "https://casino.example";
 const NONCE = "abc123def456";
 const w = new Wallet(memoryStore());
-await w.create("correct horse battery staple");
+await w.importKey(generate().privkey, "correct horse battery staple");
 
 console.log("(1) a statement over 256 characters is refused");
 await assert.rejects(w.signInWithCsd({ nonce: NONCE, statement: "x".repeat(257) }, ORIGIN), /sign-in: statement exceeds 256 chars/);
