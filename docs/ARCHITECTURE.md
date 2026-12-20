@@ -219,8 +219,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
   test/onboarding-chrome.test.mjs (5)); beside accounts the copies brought back that made account is empty, so the
   first of theirs opens, and a name it gives is "Account <n>" with a number none of theirs is called by
-  (test/earlier-copy.test.mjs (3)); a copy that knew no words (`phrases` 0: a wallet of a private key, or one carried
-  from 0.3.7 and not upgraded whose copy a change wrote) gets the line that it held no recovery phrase
+  (test/earlier-copy.test.mjs (3)); a copy that held none of the earlier wallet's own words (`ownWords` false: only words
+  of an upgrade never entered back, or none; a wallet of a private key, or one carried from 0.3.7) gets the line that
+  says so
   (test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
