@@ -83,7 +83,8 @@ function network(coins, key, net) {
 async function walletOf(words, net) {
   const store = memoryStore(), w = new Wallet(store);
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => net.tip }; w.provenMined = w.provenRecord = async () => true;
-  await w.restore(words, PW);
+  // A restore starts the search for the words' accounts: its requests end before the opens below are counted.
+  await w.restore(words, PW); await w.searches.settled();
   return w;
 }
 try {

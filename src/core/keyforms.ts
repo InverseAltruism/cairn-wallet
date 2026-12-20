@@ -9,15 +9,17 @@ import type { MadeFrom } from "./walletkeys.js";
 
 /** What a text is. old: the private key of an account that was never upgraded (64 characters). new: the private key of
  *  an upgraded one (96), with its address or without. both: an old key and the 32 bytes a new one is made from, one after
- *  the other (128; another wallet's backup of one account). words: a recovery phrase. none: why it is none of them;
- *  `places` the words not in the list, from 1. */
+ *  the other (128, unbroken; another wallet's backup of one account). words: a recovery phrase. none: why it is none of
+ *  them ("two": two keys pasted together, to be entered one at a time); `places` the words not in the list, from 1. */
 export type KeyForm =
   | { kind: "old"; privkey: string }
   | { kind: "new"; secret: string; addr: string | null }
   | { kind: "both"; privkey: string; secret: string }
   | { kind: "words"; words: string }
-  | { kind: "none"; why: "empty" | "length" | "address" | "count" | "words" | "checksum"; places?: number[] };
+  | { kind: "none"; why: "empty" | "length" | "address" | "count" | "words" | "checksum" | "two"; places?: number[] };
 
+/** The text before an `@`, as typed. */
+const left0 = (t: string): string => t.split("@")[0]!;
 const none = (why: Extract<KeyForm, { kind: "none" }>["why"], places?: number[]): KeyForm => ({ kind: "none", why, ...(places ? { places } : {}) });
 const WORD_COUNTS = [12, 15, 18, 21, 24];
 
@@ -34,7 +36,8 @@ export function readForm(text: string): KeyForm {
     }
     if (hex.length === 64) return { kind: "old", privkey: `0x${hex}` };
     if (hex.length === 96) return { kind: "new", secret: hex, addr: null };
-    if (hex.length === 128) return { kind: "both", privkey: `0x${hex.slice(0, 64)}`, secret: hex.slice(64) };
+    // Another wallet's backup of one account is unbroken; 128 characters with a blank in them are two keys pasted together.
+    if (hex.length === 128) return /\s/.test(left0(t)) ? none("two") : { kind: "both", privkey: `0x${hex.slice(0, 64)}`, secret: hex.slice(64) }; // MUTATE_TWO_KEYS
     return none("length");
   }
   const words = normalizeMnemonic(t), list = words.split(" ");
@@ -46,7 +49,8 @@ export function readForm(text: string): KeyForm {
 }
 
 /** The 48 bytes a new key is made from, as hex: from the words and the generation, or from a saved private key. Made
- *  text on purpose, to be shown against the password and nowhere else (test/secret-no-text.test.mjs names the two). */
+ *  text on purpose, to be shown against the password and nowhere else: their callers are newkeys.ts lineOf and
+ *  wallet.ts showKeys, both behind the password. */
 export function seedOfWords(words: string, from: Pick<MadeFrom, "addr" | "generation">): string {
   const seed = seedOf(words), bytes = deriveSecret(seed, { kind: KIND_ADDRESS, address: hexToBytes(from.addr.slice(2)), generation: from.generation }), made = signingSeed(bytes);
   try { return bytesToHex(made); } finally { seed.fill(0); bytes.fill(0); made.fill(0); }

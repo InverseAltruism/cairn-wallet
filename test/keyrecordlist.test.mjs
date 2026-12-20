@@ -13,7 +13,9 @@
 //       phrase; an imported key's account with a key record is elsewhere; a node on this computer as the RPC is asked
 //       for each account and the explorer not at all; reset deletes what is kept; the accounts whose key the network
 //       names and this wallet makes (read afresh by Wallet.accountMarks), and no ring before Confirmed.
-// Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
+//  (3b) a reading with one machine's list alone moves no place, so a record only the other holds is read later; one
+//       machine's "no key" keeps what was known, two machines' drop it.
+// Mutations (each in a copy, each red): MUTATE_THROUGH_ONE_LIST, MUTATE_NONE_BY_ONE_DROPS (3b); MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
 // MUTATE_LOCAL_THROUGH (3).
 // Run: npx tsx test/keyrecordlist.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -163,6 +165,22 @@ console.log("(3) the watch:");
   check("one server's list is enough while the other does not answer", (await alone.run()) === 1);
   const down = new KeyRecordWatch(memoryStore(), { keyNow: async () => ({ commitment: null, backed: false }), holds: async () => false, fetchImpl: async () => { throw new TypeError("fetch failed"); } });
   await down.refresh([me], K, signal); check("no server answers: nothing is said", notOurs(down, [me], K).length === 0);
+}
+
+console.log("(3b) one machine's list or one machine's \"no key\" alone:");
+{
+  const who = addrOf(0xb1), THEIRS = h32(0x33), signal = new AbortController().signal;
+  const lists = { [A1.origin]: [], [A2.origin]: [row(who, K + 10, 1, THEIRS)] }, down = { [A2.origin]: true }, st = { now: 1e12, key: { commitment: THEIRS, backed: true } };
+  const w = new KeyRecordWatch(memoryStore(), {
+    keyNow: async () => st.key, holds: async () => false, now: () => st.now,
+    fetchImpl: (u) => { const at = new URL(u).origin; return down[at] ? Promise.resolve(new Response("{}", { status: 503 })) : feed(() => lists[at], () => K + 1_000, [])(u); },
+  });
+  await w.refresh([who], K, signal); st.now += LIST_GAP_MS; down[A2.origin] = false; await w.refresh([who], K, signal);
+  check(`a reading with one machine's list alone moves no place: the other's record below it is read later (${notOurs(w, [who], K).length})`, notOurs(w, [who], K).join() === who);
+  st.now += LIST_GAP_MS; st.key = { commitment: null, backed: false }; await w.refresh([who], K, signal);
+  check(`one machine's "no key" keeps what was known (${notOurs(w, [who], K).length})`, notOurs(w, [who], K).join() === who);
+  st.now += LIST_GAP_MS; st.key = { commitment: null, backed: true }; await w.refresh([who], K, signal);
+  check(`honest path: two machines' "no key": not named (${notOurs(w, [who], K).length})`, notOurs(w, [who], K).length === 0);
 }
 
 console.log("(4) through the Wallet:");

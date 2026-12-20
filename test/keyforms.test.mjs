@@ -2,12 +2,13 @@
 // (src/core/keyforms.ts).
 //   (1) each form, with `0x`, capitals, blanks and line breaks; words of every valid length.
 //   (2) what is none of them, with the reason: too short or too long, an address that is none, a word not in the list by
-//       its place, a wrong number of words, words whose check does not fit.
+//       its place, a wrong number of words, words whose check does not fit, two old keys pasted together on two lines or
+//       with a blank between (an old key and a new secret is one backup only unbroken, as (1) reads it).
 //   (3) the line: the node program's own form; read back it makes the key the words make, and the same for a saved key
 //       of 32 and of 48 bytes.
 //   (4) words as people keep them, in a numbered list, with commas, copied with their numbers: the same words everywhere
 //       the wallet reads them; no word is added by it.
-// Mutations (each red): MUTATE_BAD_ADDRESS -> 2; MUTATE_NUMBERED -> 4.
+// Mutations (each red): MUTATE_BAD_ADDRESS, MUTATE_TWO_KEYS -> 2; MUTATE_NUMBERED -> 4.
 // Run: npx tsx test/keyforms.test.mjs   (offline)
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
@@ -33,9 +34,9 @@ check(`(1) every form is read (${good.join("; ") || "12 of 12"})`, good.length =
 const none = (why, places) => ({ kind: "none", why, ...(places ? { places } : {}) });
 const bad = all([
   ["", none("empty")], ["   ", none("empty")], [OLD.slice(1), none("length")], [`${NEW}a`, none("length")], [`${OLD}@${A}`, none("length")], [`${NEW}@0x12`, none("address")], [`${NEW}@`, none("address")], [`${NEW}@${A}@${A}`, none("address")],
-  ["cairnn", none("length")], [P12.replace("yellow", "yelow"), none("words", [12])], [P12.replace("legal winner", "lgal wner"), none("words", [1, 2])], [P12.slice(0, -7), none("count")], [P12.replace("yellow", "zoo"), none("checksum")], ["0x" + "gg".repeat(32), none("length")],
+  ["cairnn", none("length")], [`${OLD}\n${"ef".repeat(32)}`, none("two")], [`0x${OLD} ${"ef".repeat(32)}`, none("two")], [P12.replace("yellow", "yelow"), none("words", [12])], [P12.replace("legal winner", "lgal wner"), none("words", [1, 2])], [P12.slice(0, -7), none("count")], [P12.replace("yellow", "zoo"), none("checksum")], ["0x" + "gg".repeat(32), none("length")],
 ]);
-check(`(2) what is none of them says why (${bad.join("; ") || "14 of 14"})`, bad.length === 0);
+check(`(2) what is none of them says why (${bad.join("; ") || "16 of 16"})`, bad.length === 0);
 // (3)
 const c = commitmentOf(keyOfPhrase(P12, A, 2).publicKey), line = keyLine(seedOfWords(P12, { addr: A, generation: 2 }), A.toUpperCase().replace("0X", "0x")), f = readForm(line);
 check("(3) the line is 96 characters, @ and the address, and opens what the words open", /^[0-9a-f]{96}@0x[0-9a-f]{40}$/.test(line) && f.kind === "new" && f.addr === A && commitmentOf(keyOfSecret(f.secret).publicKey) === c);

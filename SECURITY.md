@@ -798,7 +798,10 @@ from H an address with a key record signs with its new key (`src/core/signer.ts`
 wrong, never the payee: a wrong form is refused by the network with nothing moved. A server can also make the key
 wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) takes the key named at the highest tip
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
-counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
+counts) can make an address read as unbound or bound to another commitment by naming a higher tip. For the signer such
+a word alone does not replace a key two machines named before: while reads that are not backed name another key or
+none, the signer keeps signing with that key and the network decides; a key no backed read ever named is taken from
+one machine's word, as below. The signer then
 signs with the curve key or with a key this wallet makes whose commitment matches, checked before anything is sent; an
 account that has a new key only is never signed for in the old form. A commitment the wallet does not make (none of the
 first 20 keys of any phrase it has known and no private key saved for the account, a search that takes seconds) is refused `KEY_NOT_FOUND` only when answers from two machines name it, or a node on this computer
@@ -822,21 +825,30 @@ line is a notice and stops nothing. One of the two servers is enough to have an 
 an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
 
 Finding the accounts of a recovery phrase (`src/core/restore.ts`). For the accounts upgraded with the phrase the wallet
-reads the same whole list, so no address is named, and tries the phrase on each record itself. For the accounts made by
-number it asks both machines about one address after another, at least 20, from one connection: whoever runs them can
-tell that those addresses belong together, as they can of the accounts of a wallet that shows their balances. A server
-that leaves a record out, or calls a used address unused, hides an account only when both machines do, and they share an
-operator; the wallet calls the search complete only when both answered at the height of its own headers, and the search
-can be run again at any time. Nothing a server says takes an account away or makes a key the wallet's: a found account
-is one whose key the phrase makes.
+reads the same whole list, which names no address, and tries the phrase on each record itself; each record the phrase
+fits is then asked for by its address, on both machines, so the servers learn which records are the phrase's, as the
+balance reads that follow tell them of any account. For the accounts made by number it asks both machines about one
+address after another, at least 20, the unused ones included, from one connection: whoever runs them can tell that those
+addresses belong together, as they can of the accounts of a wallet that shows their balances. With a node on this
+computer as the server no list is read and Cairn's machines are asked nothing. One machine cannot hide an account: the
+two lists are joined row by row and a row they name differently leaves the search open; a found record's key counts from
+two machines or from the wallet's own headers, and one machine's other key or "no key" adds the account as not checked
+and leaves the search open. A server that leaves a record out, or calls a used address unused, hides an account only
+when both machines do, and they share an operator. The wallet calls the search complete only when both answered near the
+chain's height, measured by its own headers synced to its server's tip in that search (or the server's higher tip), and
+the search can be run again at any time. An account can also be entered by its address alone: any node names its key,
+and the phrase's keys for that address are tried against it, with no list and no server of Cairn's. Nothing a server
+says takes an account away or makes a key the wallet's: a found account is one whose key the phrase makes.
 
 A private key that is entered (`src/core/enterkey.ts`, `src/core/keyforms.ts`). The new key of an upgraded account is
 entered and shown as `<96 characters>@<address>`. Whoever has that line controls the account, as with an old key; it
 opens neither the phrase nor any other account. The address in it is no secret added: the key's fingerprint and the
-address stand together in the public list. The wallet asks before it adds a key the network does not name for the
-address, and an old key whose address was never used, since a new key cut to 64 characters is a valid old key of an
-address nobody has. It asks, and never refuses, because a server can be wrong. The screen shows a key only against the
-password.
+address stand together in the public list. The wallet asks before it adds a new key whose address was never used and
+has no key named (an upgraded account was used, so one wrong character in a copied line would name a stranger), a key
+that two machines say another key holds the address with, a key without its address whose one record the nodes do not
+bear out, and an old key whose address was never used, since a new key cut to 64 characters is a valid old key of an
+address nobody has. A new key named by one machine alone, or with no answer, is added and said to be not checked. It
+asks, and never refuses, because a server can be wrong. The screen shows a key only against the password.
 
 The light client reads blocks by the same H (`src/core/namespv.ts`, `src/core/spvbind.ts`): from H a header's version
 must be 2, a block's coinbase must carry the signature root of its transactions, and a record whose first input is in

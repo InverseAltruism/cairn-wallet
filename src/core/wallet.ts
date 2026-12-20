@@ -55,7 +55,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { NewKeyFinder } from "./newkeys.js";
-import { Searches, wasUsed, wholeList, type SearchState } from "./restore.js";
+import { Searches, findByAddress, wasUsed, wholeList, type ByAddress, type Found, type SearchState } from "./restore.js";
 import { enterKey, type Entered, type Named } from "./enterkey.js";
 import { keyLine, readForm, seedOfSaved } from "./keyforms.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
@@ -176,13 +176,17 @@ export class Wallet {
   /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
-  readonly searches = new Searches({
+  readonly searches: Searches = new Searches({
     words: (digest) => this.vault.wordsOf(digest), add: (digest, f) => this.vault.addFound(digest, f), finished: (digest) => this.vault.searched(digest),
+    store: () => this.store,
     net: () => {
       const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
       return {
-        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: async (a) => (await this.keyNamed(a)).commitment,
-        tip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
+        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
+        // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
+        // checkpoint on a new computer, is no measure of where the chain is.
+        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
+        proven: (txid, height) => this.provenMined(txid, height),
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
       };
     },
@@ -451,7 +455,12 @@ export class Wallet {
 
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
   create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> { return this.vault.create(password); }
-  restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
+  /** A restore starts the search for the accounts of the words (restore.ts). */
+  async restore(mnemonic: string, password: string): Promise<{ addr: string }> {
+    const r = await this.vault.restore(mnemonic, password), digest = this.vault.digest;
+    if (digest !== null) this.searches.start(digest); // MUTATE_RESTORE_NO_SEARCH
+    return r;
+  }
   /** A first run with a private key: an old one as before (64 characters); the new key of an upgraded account
    *  (`96@address`, or 96 alone with the address from the list or `more.addr`) is checked with the network as an entered
    *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); an old key and its new secret together
@@ -562,10 +571,21 @@ export class Wallet {
   }
   /** The user saved the private key of `addr`, a random key that no words make (vault.ts savedKey). */
   savedKey(addr: string): Promise<void> { return this.vault.savedKey(String(addr)); }
-  /** Looks for the accounts of words the wallet knows: its own when not named. */
-  findAccounts(digest: string | null = this.vault.digest): SearchState {
+  /** Looks for the accounts of words the wallet knows: its own when not named; by number from `from`, where the last
+   *  search's `reached` says, for [Look further]. */
+  findAccounts(digest: string | null = this.vault.digest, from = 0): SearchState {
     if (digest === null) throw new Error("this wallet has no recovery phrase");
-    return this.searches.start(digest);
+    return this.searches.start(digest, from);
+  }
+  /** The account at an address, when its new key is one the words `digest` make for it: asked of the wallet's server, any
+   *  node, with no list. `added` false: the account was there already. */
+  async addByAddress(digest: string, addr: string): Promise<ByAddress | { ok: true; found: Found; checked: boolean; added: boolean }> {
+    const words = this.vault.wordsOf(String(digest));
+    if (words === null) throw new Error(this.vault.accts ? "this wallet does not know these words" : "locked");
+    const r = await findByAddress(words, String(addr), { keyNow: (a) => this.keyNamed(a), signal: this.syncStop.signal });
+    if (!r.ok) return r;
+    const { added } = await this.vault.addFound(String(digest), r.found);
+    return { ...r, added };
   }
   searchState(): { now: SearchState | null; unfinished: string[] } {
     return { now: this.searches.state(), unfinished: Object.entries(this.vault.keys?.search ?? {}).filter(([, s]) => !searchDone(s)).map(([d]) => d) };

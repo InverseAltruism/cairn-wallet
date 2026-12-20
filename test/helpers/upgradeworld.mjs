@@ -37,7 +37,7 @@ export async function world(phrase = PHRASE, { pw, lock = true, wallet }) {
   };
   const store = memoryStore(), w = wallet ?? new Wallet(store);
   onWorld(w, st, store);
-  await w.restore(phrase, pw); await w.renameAccount(main, "Main");
+  await w.restore(phrase, pw); await w.searches.settled(); await w.renameAccount(main, "Main");
   for (const [i, l] of ["Bought key", "Small change", "From the desktop", "Shop"].entries()) await w.importAccount(imp[i], l);
   st.key[away] = { commitment: "0x" + "0c".repeat(32), txid: "0x" + "05".repeat(32), height: H + 1 };
   if (lock) await w.lock();
