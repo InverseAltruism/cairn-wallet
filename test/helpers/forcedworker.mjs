@@ -1,12 +1,13 @@
 // The real worker (helpers/workercase.mjs workerOn) over the fake IndexedDB of helpers/fakeidb.mjs, installed before the
 // worker starts, whose reads or writes a case refuses or stops; for the files that drive the second document's copies
-// through the worker (keycopies-worker, keycopies-first128-worker).
+// through the worker (keycopies-worker, keycopies-first128-worker, keycopies-save-worker).
 import { workerOn } from "./workercase.mjs";
 import { fakeIdbFactory } from "./fakeidb.mjs";
 
 /** The worker with a forced store whose reads throw while `gate.down` and whose next `gate.refuse` writes are refused;
  *  `gate.stopAt`: from that write on (counted over the forced store's and both chrome.storage areas' writes) nothing is
- *  written and no write answers, as when Chrome stops the worker there. */
+ *  written and no write answers, as when Chrome stops the worker there; `gate.hang`: "write" (its write transactions) or
+ *  "all" (every one) never complete, so the store's own limit answers that it gave no answer. */
 export async function workerWith(gate, profile = null) {
   const idb = fakeIdbFactory(), openDb = idb.open.bind(idb);
   if (profile) idb.stores.set("kv", new Map(profile.kv));
@@ -17,6 +18,10 @@ export async function workerWith(gate, profile = null) {
       wrapped = true;
       const tx = db.transaction.bind(db);
       db.transaction = (...a) => {
+        if (gate.hang === "all" || (gate.hang === "write" && a[1] === "readwrite")) {
+          const idle = () => ({ result: undefined, error: null });
+          return { error: null, oncomplete: null, onerror: null, onabort: null, objectStore: () => ({ get: idle, put: idle, delete: idle, clear: idle, getAllKeys: idle }) };
+        }
         const t = tx(...a), os = t.objectStore;
         t.objectStore = (n) => {
           const s = os(n);
