@@ -237,7 +237,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
   and a private key whose account neither document names is listed. A copy that refuses a write is passed over and the
   copies after it are still written; the write then fails for its caller with the copies behind
-  (test/keycopies-worker.test.mjs (2), (4)). A copy that fell behind is written by the next change of any kind. A
+  (test/keycopies-worker.test.mjs (2), (4)). A call refused by the forced store alone answers its error while
+  chrome.storage.local holds the change, which the next start joins in: it is there then. A copy that fell behind is written by the next change of any kind. A
   restore of 24 words is made while one copy took the document, its open account living there alone, and makes no
   wallet when none did ((5)). A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
   such document until it gets words, a new key or a further account (test/walletkeys.test.mjs,
