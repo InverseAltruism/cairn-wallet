@@ -6,7 +6,7 @@
 // and one profile per restore or first run each row makes for itself.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../netprofile.mjs";
 import { entryLine, lineOf, onboardLine, sentenceOf } from "../../src/popup/sentences.ts";
@@ -582,11 +582,14 @@ const freshOldKey = (s) => s.secret(`0x${randomBytes(32).toString("hex")}`);
  *  to H (the upgrade's card shows), and sends. The row's own condition, a profile last used below H, cannot be made on a
  *  network started past H (the walk refuses one below it), so its check comes last and says where the run stood. */
 export async function legacyProfiles(s, t) {
-  const pkg = legacyPackage(s), forms = {};
+  // Each profile loads its package from a folder of its own whose contents the update replaces, as the store's update
+  // replaces the installed files (and the owner's R12 the folder's contents): a package loaded from another folder under
+  // the same id leaves Chrome running the old one's worker.
+  const legacy = legacyPackage(s), forms = {}, slot = (name) => { const d = join(s.out, "legacy", `slot-${name}`); cpSync(legacy, d, { recursive: true }); return d; };
   // made with words, one more account of them, and a key imported under Accounts
   {
     const name = "k37words";
-    await s.profile(name, { pkg });
+    await s.profile(name, { pkg: slot(name) });
     const { page } = await createWallet(s, t, name, 12);
     await reach(page, "btn-accts");
     await page.waitForSelector("#accts-panel:not([hidden])");
@@ -599,7 +602,7 @@ export async function legacyProfiles(s, t) {
   {
     const name = "k37key";
     s.world.pw[name] = s.secret(password());
-    const p = await s.profile(name, { pkg }), page = await s.page(p);
+    const p = await s.profile(name, { pkg: slot(name) }), page = await s.page(p);
     await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
     await page.click("details:has(#import-key) > summary");
     await s.typeSecret(page, "#import-key", freshOldKey(s));
@@ -612,7 +615,7 @@ export async function legacyProfiles(s, t) {
   {
     const name = "k37restore";
     s.world.pw[name] = s.secret(password());
-    const p = await s.profile(name, { pkg }), page = await s.page(p);
+    const p = await s.profile(name, { pkg: slot(name) }), page = await s.page(p);
     await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
     await page.click("details:has(#restore-phrase) > summary");
     await s.typeSecret(page, "#restore-phrase", s.world.words.k37words);
@@ -629,9 +632,13 @@ export async function legacyProfiles(s, t) {
     await s.shownBalance(seen);
     out[form].lastTip = await s.tip("n1");
     await s.closeProfile(f.name);
-    // the same profile folder started with this build's package: the update in place
-    const p = await s.profile(f.name), page = await s.page(p);
+    // the update in place: the slot's files replaced by this build's test package, the same profile started again
+    const dir = join(s.out, "legacy", `slot-${f.name}`);
+    cpSync(join(s.out, "tree", "dist-test"), dir, { recursive: true, force: true });
+    const p = await s.profile(f.name, { pkg: dir }), page = await s.page(p);
     await s.main(page, s.world.pw[f.name]);
+    const ver = await page.evaluate(() => chrome.runtime.getManifest().version), worker = await s.ask(page, "searchState").then(() => "answers", (e) => String(e.message).split("\n")[0]);
+    t.check(`${form}: after the update the page is ${ver} and the worker answers a method 0.3.7 does not have (${worker})`, ver !== "0.3.7" && worker === "answers", { ver, worker });
     const after = await accountsOf(s, page);
     t.check(`${form}: after the update the wallet opens with the same accounts and labels`, JSON.stringify(after.map((a) => [lc(a.addr), a.label])) === JSON.stringify(before.map((a) => [lc(a.addr), a.label])), { before: before.length, after: after.length });
     let noCard = null;
