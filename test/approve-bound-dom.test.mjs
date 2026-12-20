@@ -54,7 +54,7 @@ installBridge(h);
 globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ name: "abc", owner: ME, addr: ME, pending: false }) });
 let tick = null;
 const realSetInterval = globalThis.setInterval;
-globalThis.setInterval = (fn) => { tick = fn; return 0; };
+globalThis.setInterval = (fn, ms) => { if (ms === 1200) tick = fn; return 0; };   // the poll; the look at the place is not run
 await import("../src/popup/approve.ts");
 globalThis.setInterval = realSetInterval;
 

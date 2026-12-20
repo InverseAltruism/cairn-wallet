@@ -73,6 +73,11 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   `src/`), which first asks the window to re-arm (`approve.ts` `armButtons`, the 700 ms floor) and raises it on the
   answer, at once when no window listens, or after 250 ms when none comes (test/approve-raise-rearm.test.mjs,
   test/approve-raise-chrome.test.mjs).
+- The approval window re-arms its painted request itself (`approve.ts` `rearmPainted`) when it comes back by other
+  means: the document shown again (`visibilitychange`), a `resize`, or a new place or size (`screenX`, `screenY`,
+  `outerWidth`, `outerHeight`, read every `PLACE_LOOK_MS` = 100 ms and again in Approve's click handler). Another
+  extension can minimise, restore, move and resize the window with no permission (test/approve-raise-rearm.test.mjs
+  11 to 14, test/approve-return-chrome.test.mjs).
 - A `FILL_IN_PROGRESS` refusal raises the window at most once per `REFUSED_RAISE_GAP_MS` (5 s) across all origins; a
   refusal inside the gap re-arms nothing, so repeated refusals cannot hold the painted request's buttons off
   (test/approve-raise-refused-bound.test.mjs). Newly queued requests still raise each time; the queue caps bound them.

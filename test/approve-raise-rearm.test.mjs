@@ -1,4 +1,5 @@
-// A raise the wallet makes re-arms the approval window. The REAL background worker (its message listener and
+// A raise the wallet makes re-arms the approval window, and so does a window that comes back resized, moved or shown
+// again. The REAL background worker (its message listener and
 // focusApprovalWindow, with a mock `chrome`) and the REAL src/popup/approve.ts on helpers/approve-dom.mjs, wired as in
 // Chrome: the window's calls go to the background's popup channel, the background's runtime messages reach the window's
 // listener on a later turn, and chrome.windows.update records the buttons the window showed when it was raised.
@@ -13,13 +14,21 @@
 //   the user gives the window re-arms nothing, and the click approves at once (4); the window answers a content script's
 //   message with nothing (7); a window that cannot answer is still raised (8).
 //   ONE HOME: chrome.windows.update appears once in src/, inside focusApprovalWindow (10).
+// Another extension, with no permission, can minimise, restore, move and resize the approval window
+// (chrome.windows.update) and bring it back with Approve live under a click aimed at something else.
+//   RED-FIRST (src/ at 2ea0085): a click at once after a resize (11), after a move the window's timed look found (12),
+//   after a move only the click's own look finds (13) and after the document was shown again (14) approved the request.
+//   Drop the resize listener and 11 fails; the timed look and 12 fails; the look in Approve's click handler and 13
+//   fails; the visibilitychange listener and 14 fails.
+//   PAIRED HONEST PATHS: a window that did not move takes the click at once (4, after its timed looks); a click after
+//   the floor approves (13, 14).
 // test/approve-raise-chrome.test.mjs runs the same raise in Chromium with the built extension loaded.
 // Run: npx tsx test/approve-raise-rearm.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
-import { mountApproveWindow, loadApprove, flush, sleep } from "./helpers/approve-dom.mjs";
+import { mountApproveWindow, loadApprove, lookAtPlace, flush, sleep } from "./helpers/approve-dom.mjs";
 import * as approveWindow from "../src/approve-window.ts";
 import { CAIRNX_DOMAIN, TREASURY_ADDR, buildNameRenew } from "../src/core/cairnx.js";
 
@@ -47,12 +56,9 @@ const handlers = new Proxy({}, { get: (_, method) => async (...args) => {
   if (!r?.ok) throw new Error(r?.error ?? "error");
   return r.result;
 } });
-const { registry, deliver } = mountApproveWindow(handlers);
-// Focus and visibility listeners the window registers, so a test can give it the focus a user's click gives.
-const winEvents = {}, docEvents = {};
-globalThis.window.addEventListener = (type, fn) => { (winEvents[type] ||= []).push(fn); };
-globalThis.document.addEventListener = (type, fn) => { (docEvents[type] ||= []).push(fn); };
-const giveFocus = () => { for (const fn of winEvents.focus ?? []) fn({ type: "focus" }); for (const fn of docEvents.visibilitychange ?? []) fn({ type: "visibilitychange" }); };
+const { registry, deliver, emit } = mountApproveWindow(handlers);
+// The focus a user's click gives a window that was neither hidden nor moved: a focus event alone.
+const giveFocus = () => emit("window", "focus");
 
 // The background's messages to the window: delivered to the window's listener on a later turn, the answer back on
 // another. `windowAnswers`: "yes" as above, "never" (a hung page: no answer arrives), "none" (no receiver at all).
@@ -167,12 +173,15 @@ check("0. honest path, a fresh request: both arm after the 700 ms floor", live()
 const send3 = await raisedBy("send", { to: TO, amount: 1_00000000, fee: 1_000_000 });
 check(`3. a newly queued request raises the open window after asking it (${send3.raised})`, send3.raised && asks.at(-1)?.at <= send3.raise.at);
 
-// 4. A focus the user gives the window is not a raise: the click lands at once.
+// 4. A focus the user gives the window is not a raise: the click lands at once. The window's timed looks at its place
+// find it where it was.
 {
   await painted("1 CSD");
   await sleep(760); await flush();
   check("4. setup: the send is on screen with both buttons live", live());
   const sent4 = sent.length;
+  for (let i = 0; i < 3; i++) lookAtPlace();
+  check("4. honest path: the timed looks at a window that did not move leave both buttons live", live());
   giveFocus();
   button("btn-approve")._listeners.click();
   await flush(20);
@@ -280,5 +289,64 @@ check(`3. a newly queued request raises the open window after asking it (${send3
   const bg = readFileSync(join(ROOT, "src/background.ts"), "utf8");
   const body = bg.slice(bg.indexOf("function focusApprovalWindow("), bg.indexOf("\nfunction openApprovalWindow("));
   check(`10. chrome.windows.update appears once in src/, inside focusApprovalWindow (${hits.join(", ")})`, hits.length === 1 && hits[0] === "src/background.ts" && /chrome\.windows\.update/.test(body));
+}
+
+// 11 to 14: the window comes back under another extension's hand. The renewal of 9 is on screen with both buttons live,
+// the send of 9 queued behind it.
+const W = globalThis.window;
+const clickApprove = async () => { const from = sent.length; button("btn-approve")._listeners.click(); await flush(20); return approvesSent(from); };
+const afterFloor = async (from) => { await sleepUntil(from + 760); return live(); };
+// 11. Resized (to the audit's 460 by 360, where the recipient row is out of view).
+{
+  await sleep(760); await flush();
+  const head = (await popup("pending")).result[0];
+  check(`11. setup: the renewal is on screen with both buttons live (${head?.method})`, live() && head?.method === "propose");
+  Object.assign(W, { outerWidth: 460, outerHeight: 360 });
+  emit("window", "resize");
+  const at = performance.now();
+  check("11. the resize turns both buttons off at once", off());
+  check("11. a click on Approve at once is ignored: no approval sent, the renewal still queued", (await clickApprove()).length === 0 && await queued(head.id));
+  check("11. honest path: both arm 700 ms after the resize", await afterFloor(at));
+  button("btn-reject")._listeners.click();
+  await until(() => shows("10 CSD"));
+  await sleep(760); await flush();
+}
+// 12. Moved, with no resize: the window's timed look finds the new place.
+const s12 = (await popup("pending")).result[0];
+{
+  check(`12. setup: the send is on screen with both buttons live (${s12?.method})`, live() && s12?.method === "send");
+  Object.assign(W, { screenX: 320, screenY: 180 });
+  lookAtPlace();
+  const at = performance.now();
+  check("12. the timed look at the moved window turns both buttons off", off());
+  check("12. a click on Approve at once is ignored: no approval sent, the send still queued", (await clickApprove()).length === 0 && await queued(s12.id));
+  check("12. honest path: both arm 700 ms after the look", await afterFloor(at));
+}
+// 13. Moved after the last timed look: the click's own look finds it first, and the click signs nothing.
+{
+  Object.assign(W, { screenX: 40, screenY: 40, outerWidth: 460, outerHeight: 716 });
+  const at = performance.now();
+  check("13. a click on Approve right after a move no timed look has seen is ignored: no approval sent, the send still queued", (await clickApprove()).length === 0 && await queued(s12.id));
+  check("13. that click turned both buttons off", off());
+  check("13. honest path: both arm 700 ms after the click", await afterFloor(at));
+  const sentIds = await clickApprove();
+  check(`13. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([s12.id]));
+  for (let i = 0; i < 50 && await queued(s12.id); i++) await flush();
+}
+// 14. Hidden (minimised) and shown again.
+{
+  const q = await request("send", { to: TO, amount: 11_00000000, fee: 1_000_000 });
+  await painted("11 CSD");
+  await sleep(760); await flush();
+  check("14. setup: the next send is on screen with both buttons live", live() && !!q.r);
+  document.visibilityState = "hidden"; emit("document", "visibilitychange");
+  document.visibilityState = "visible"; emit("document", "visibilitychange");
+  const at = performance.now();
+  check("14. shown again: both buttons are off at once", off());
+  check("14. a click on Approve at once is ignored: no approval sent, the send still queued", (await clickApprove()).length === 0 && await queued(q.r.id));
+  check("14. honest path: both arm 700 ms after it was shown", await afterFloor(at));
+  const sentIds = await clickApprove();
+  check(`14. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([q.r.id]));
+  await Promise.race([q.pageP, sleep(5000)]);
 }
 done();
