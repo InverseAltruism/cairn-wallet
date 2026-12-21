@@ -365,7 +365,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   compared word for word (`Wallet.checkWords`, test/upgrade-words-password.test.mjs); then the words are marked checked, the phrase before
   as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
   phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
-  stopped) are taken over before any other change and at the unlock (test/words.test.mjs). The wallet's own 24 key an
+  stopped) are taken over before any other change and at the unlock (test/words.test.mjs). The wallet's own words are
+  also marked checked, with no copy and no password, when a search or an address entered finds an account whose key the
+  network names and they make (`foundaccounts.ts` `addFound`): only their holder can have made that key. The wallet's own 24 key an
   upgrade only where it made them (`ownWordsUpgrade`); words typed in (`made` false, or no entry, as 0.3.7 keeps them)
   get 24 new ones by the same steps, with no question, and a record is never made from them (`wordsForRecord`); `sets`
   counts the sets of 24 the user keeps once the answer's words are the wallet's (test/words-choice.test.mjs).

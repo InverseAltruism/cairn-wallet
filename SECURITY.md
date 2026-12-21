@@ -777,8 +777,10 @@ line that it cannot change CairnX names, tokens or offers.
 
 The one record in `csd.key` the wallet can sign is its own (`src/core/upgrade.ts`; no page method reaches it): the kind-2
 key of the account's address made from the wallet's 24 words, its commitment made inside the background process and never
-taken from the popup or a server. It is signed only for 24 words that this wallet made itself and whose whole copy the user
-entered: in the step that signs, the stored vault is opened again and must hold the approved words, and the copy of the
+taken from the popup or a server. It is signed only for 24 words that this wallet made itself and that are marked checked:
+their whole copy entered by the user after the wallet showed them against the password, or, for the wallet's own words,
+a key record the network names for a key they make, found by a search or an address entered (`foundaccounts.ts`
+`addFound`; nobody but the holder of the words can make such a key). In the step that signs, the stored vault is opened again and must hold the approved words, and the copy of the
 second document whose writes are forced to the disk must call them made here and checked. Words that were typed in (at a
 restore, or by 0.3.7, which kept no note of them) may be somebody else's too, so they key no upgrade: the upgrade makes 24
 new ones instead, with no question, and a click that names the typed words is refused `UPGRADE_WORDS`

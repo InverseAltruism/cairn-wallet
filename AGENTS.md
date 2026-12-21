@@ -82,7 +82,8 @@ Signing and funds:
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
   carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`upgrade.ts`)
-  takes no commitment, topic or locktime from a caller, is made only from words the user entered and the disk holds, is
+  takes no commitment, topic or locktime from a caller, is made only from words this wallet made that the disk holds as checked (the user's copy, or a record that names their
+  key), is
   signed by the old key alone from a verified tip at H, only on a click that names what the wallet has (the accounts,
   their exact sum and the words the page showed; else `UPGRADE_CHANGED` for the whole click, test/upgrade-flow.test.mjs),
   one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
