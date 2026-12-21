@@ -6,10 +6,11 @@
 //   (3) the row of the account upgraded elsewhere carries the field for its words or private key, with the sentence on
 //       who asks for words; what is typed in it stays through a redraw of the list; the words that make its key, entered
 //       there, are kept by the wallet and the row reads as under way.
-//   (4) "Continue" in a wallet of 24 typed words: 24 others at once, with no question, the line on the sets kept and
-//       who asks for words, nothing sent; their copy entered, the ticked accounts' records are sent, Shop's among them.
+//   (4) "Continue" in a wallet of 24 typed words: the password, then 24 others, with no other question, the line on the
+//       sets kept and who asks for words, nothing sent; their copy entered, the ticked accounts' records are sent, Shop's
+//       among them.
 //   (6) left on the words' step and shown again from the browser's back-forward cache: no words on the page, and they
-//       can be shown again, the same ones.
+//       can be shown again against the password, the same ones.
 //   (5) dark: the same screens; in both themes the new texts at 4.5 to 1 or more, the new controls 44 px high or more,
 //       nothing wider than a phone's page; no error.
 // Mutations (each red): MUTATE_FIELD_REDRAWN (a redraw makes the field anew) -> 3; the field's `done` not reading the
@@ -83,15 +84,17 @@ try {
     }
     // (4)
     await page.click('[data-act="words"]'); await on(page, lineOf("WORDS_TITLE"));
+    const asked = (await text(page)).includes(lineOf("WORDS_PASSWORD")) && (await page.$$(".seed-word")).length === 0;
+    await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
     const shown = (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" "), sets = t === "light" ? 3 : 2;
-    check(`${t}: (4) "Continue": 24 others at once, no question, the line on the ${sets} sets kept, nothing sent (${sent().length})`, shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS) && sent().length === 0 && !(await text(page)).includes("Choose your words"));
+    check(`${t}: (4) "Continue": the password, then 24 others, no other question, the line on the ${sets} sets kept, nothing sent (${sent().length})`, asked && shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS) && sent().length === 0 && !(await text(page)).includes("Choose your words"));
     small.push(...await page.evaluate(short, "#u button"));
     lows.words = lowest(await page.evaluate(contrasts, "#u .lead, #u .dim, #u .u-line, #u .seed-word")); over.push(await wide(page));
     await shot(page, `${t}-4-new-words`);
     // (6)
-    const back = await page.evaluate(() => { dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); return { words: document.querySelectorAll(".seed-word").length, again: !!document.querySelector('[data-act="show"]'), title: document.querySelector("#u h1")?.textContent }; });
+    const back = await page.evaluate(() => { dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })); dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); return { words: document.querySelectorAll(".seed-word").length, again: !!document.querySelector('form[data-act="show-words"] #u-pw'), title: document.querySelector("#u h1")?.textContent }; });
     check(`${t}: (6) left and shown again from the back-forward cache: no words on the page, they can be shown again (${JSON.stringify(back)})`, back.words === 0 && back.again && back.title === lineOf("WORDS_TITLE"));
-    await page.click('[data-act="show"]'); await page.waitForSelector(".seed-word");
+    await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
     check(`${t}: (6) honest: shown again, the same words`, (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === FIXED_WORDS);
     if (t === "light") {
       await page.click('[data-act="saved"]'); await page.waitForSelector("#u-copy"); await page.fill("#u-copy", FIXED_WORDS); await page.click('[data-act="enter"]');
