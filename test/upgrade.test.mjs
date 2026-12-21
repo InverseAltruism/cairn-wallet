@@ -15,7 +15,8 @@
 //       refused is forgotten.
 //   (7) expired: only by an answer past its expiry, not by one server's higher tip, also when it is the only answer; made again with a later expiry; a
 //       wallet whose headers are behind makes none that is expired at birth.
-//   (8) two clicks, a lock, another server, other words, a reset meanwhile: nothing more is signed.
+//   (8) two clicks, a lock, another server, other words, a reset meanwhile: nothing more is signed; other words in the
+//       wallet while what makes the record's key is kept: nothing is signed.
 //   (9) the fee: the one approved, and the marker; the least an account needs is enough at every marker.
 //   (10) a key that does not pass its checks signs nothing.
 //   (11) an account upgraded elsewhere with the same words is confirmed; one that left the wallet leaves nothing here.
@@ -29,7 +30,7 @@
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
 // MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS, MUTATE_UNCLEAR_LIST -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
 // MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13; MUTATE_KEEP_UNCLEAR -> 17;
-// `low` from one machine (keystate.ts) -> 7.
+// `low` from one machine (keystate.ts) -> 7; no second look at the run after what makes the key is kept (upgrade.ts) -> 8.
 // Every case but (1), (13) and the restart of (1) takes its new words and keys from test/helpers/upgrade-keys.mjs, made
 // before and checked against the code by test/upgrade-keys.test.mjs; (1) makes them as the wallet does, makeKey's checks
 // included.
@@ -246,6 +247,13 @@ try {
     await during("another server", (t) => t.w.setRpc("http://127.0.0.1:8789"), ["UPGRADE_CLOSED"]);
     await during("other words in the wallet", async (t) => { await t.w.vault.change((now) => ({ next: { mnemonic: PHRASE, keys: { ...now.keys } }, out: undefined })).catch(() => undefined); t.w.vault.state = { ...t.w.vault.state, mnemonic: PHRASE }; }, ["UPGRADE_CLOSED"]);
     const gone = await during("a reset", (t) => t.w.reset(), ["UPGRADE_CLOSED", "WALLET_LOCKED"]);
+    {
+      // the words changed inside the writes that keep what makes the key, after the record was kept
+      const t = await upgraded({ ...AT }), keepMade = t.w.vault.keepMade.bind(t.w.vault);
+      t.w.vault.keepMade = async (...a) => { await keepMade(...a); t.w.vault.state = { ...t.w.vault.state, mnemonic: PHRASE }; };
+      const a = await t.go();
+      check(`(8) other words in the wallet while what makes the key is kept: nothing is signed (${a.code})`, a.ok !== true && a.code === "UPGRADE_CLOSED" && t.s.sent.length === 0);
+    }
     check("(8) after a reset nothing of it is kept", (await gone.store.get(UPGRADES_KEY)) == null);
   }
   // (9)
