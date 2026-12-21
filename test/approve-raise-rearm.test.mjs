@@ -27,6 +27,12 @@
 //   RED-FIRST (src/ at 52695c6): a click at once after the focus came back approved the request (15). Drop the focus
 //   listener and 15 fails.
 //   PAIRED HONEST PATHS: a focus with no blur before it re-arms nothing (4); a click after the floor approves (15).
+// Fast clicking that began on a site's window goes on where the approval window appears.
+//   RED-FIRST (src/ at 9d60d63b): six presses 150 ms apart in the floor, and the button armed under the seventh (16).
+//   Drop the pointerdown listener and 16 fails; drop its floor term (`approveArmedGen === -1`) and 17 fails.
+//   PAIRED HONEST PATHS: 700 ms after the last press both arm and a click approves (16); a press once the floor has run
+//   re-arms nothing (17).
+// test/approve-load-focus.test.mjs holds the window that never had the focus while it loaded.
 // test/approve-raise-chrome.test.mjs runs the same raise in Chromium with the built extension loaded.
 // Run: npx tsx test/approve-raise-rearm.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -371,6 +377,28 @@ const s12 = (await popup("pending")).result[0];
   check("15. honest path: a second focus with no blur before it re-arms nothing", live());
   const sentIds = await clickApprove();
   check(`15. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([q.r.id]));
+  await Promise.race([q.pageP, sleep(5000)]);
+}
+// 16. Presses while the floor runs: each starts it again.
+{
+  const q = await request("send", { to: TO, amount: 13_00000000, fee: 1_000_000 });
+  await painted("13 CSD");
+  let last = 0;
+  const from = performance.now();
+  for (let i = 0; i < 6; i++) { emit("document", "pointerdown"); last = performance.now(); await sleep(150); }
+  await flush();
+  check(`16. six presses 150 ms apart, ${Math.round(performance.now() - from)} ms after the first: both buttons are still off`, performance.now() - from > 760 && off());
+  check("16. honest path: both arm 700 ms after the last press", await afterFloor(last));
+  // 17. The floor has run, and Approve is off for a reason of the request's own: a press starts nothing.
+  emit("document", "pointerdown");
+  check("17. honest path: a press once the floor has run leaves both buttons live", live());
+  button("btn-approve").disabled = true; button("btn-reject").disabled = true;   // as a reason of the request itself would
+  emit("document", "pointerdown");
+  await sleep(760); await flush();
+  check("17. a press while the request itself holds both buttons off does not turn them on", off());
+  button("btn-approve").disabled = false; button("btn-reject").disabled = false;
+  const sentIds = await clickApprove();
+  check(`16. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([q.r.id]));
   await Promise.race([q.pageP, sleep(5000)]);
 }
 done();

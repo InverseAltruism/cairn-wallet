@@ -890,10 +890,17 @@ window.addEventListener("resize", () => { placeMoved(); rearmPainted(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rearmPainted(); });
 // A window that lost the focus re-arms when it gets it back: one another window covered and then uncovered (a site's own
 // popup closed between the two clicks of a double click) changes neither place nor size. A user who comes back to the
-// window by clicking Approve itself has that click dropped and clicks again once the floor has run.
-let focusLost = false;
+// window by clicking Approve itself has that click dropped and clicks again once the floor has run. A window that has
+// not had the focus when this runs counts as one that lost it: another window took it while this page was loading, and
+// that blur came before anything here listened.
+let focusLost = !document.hasFocus();
 window.addEventListener("blur", () => { focusLost = true; });
 window.addEventListener("focus", () => { if (!focusLost) return; focusLost = false; rearmPainted(); });
+// A press while the floor runs starts it again, so that fast clicking which began on another window cannot outlast it.
+// Not once the floor has run: from then on a button is off for a reason of the request itself.
+document.addEventListener("pointerdown", () => {
+  if (approveArmedGen === -1 && ($("btn-approve") as HTMLButtonElement).disabled && ($("btn-reject") as HTMLButtonElement).disabled) rearmPainted();
+}, true);
 $("btn-approve").addEventListener("click", () => {
   if (placeMoved()) rearmPainted();   // turns Approve off, so the check below drops this click
   if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true);

@@ -614,7 +614,9 @@ nothing (test/approve-raise-rearm.test.mjs, test/approve-return-chrome.test.mjs)
 the focus and gets it back, which is what a window another window covered and then uncovered does without moving: a
 site's own popup window opened over the approval window and closed between the two clicks of a double click leaves both
 buttons off for 700 ms, and the second click signs nothing (test/approve-raise-rearm.test.mjs,
-test/approve-cover-chrome.test.mjs). The cost is one click: a user who comes back to the window by clicking Approve
+test/approve-cover-chrome.test.mjs), also when that window took the focus while this one was still loading
+(test/approve-load-focus.test.mjs). A press while the 700 ms run starts them again, so fast clicking that began on a
+site's page does not outlast them (test/approve-raise-rearm.test.mjs). The cost is one click: a user who comes back to the window by clicking Approve
 itself has that click dropped while the window says both buttons wait 700 ms, and clicks again. A window that kept the
 focus and has not moved takes the user's click at once (test/approve-raise-rearm.test.mjs,
 test/approve-raise-chrome.test.mjs, test/approve-cover-chrome.test.mjs). A refused second fill raises the window

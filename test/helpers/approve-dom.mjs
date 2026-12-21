@@ -74,7 +74,7 @@ export function mountApproveWindow(handlers) {
   // The window's and the document's event listeners, by type, so a test can fire what the browser fires (`emit`).
   const listeners = { window: {}, document: {} };
   const on = (who) => (type, fn) => { (listeners[who][type] ||= []).push(fn); };
-  globalThis.document = { getElementById: (id) => registry.get(id) ?? null, createElement: () => Object.assign(new El(null), { _created: true }), documentElement: {}, visibilityState: "visible", addEventListener: on("document") };
+  globalThis.document = { getElementById: (id) => registry.get(id) ?? null, createElement: () => Object.assign(new El(null), { _created: true }), documentElement: {}, visibilityState: "visible", hasFocus: () => true, addEventListener: on("document") };
   // no tokens: motion reads none, so the request's entrance does not run
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
   // approve.ts observes the request for its "more below" line; layout is not modelled here, so the observers never fire
