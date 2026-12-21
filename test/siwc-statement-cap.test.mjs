@@ -9,12 +9,15 @@
 //   shape a 256-character statement, a typical short one, and no statement all sign and verify.
 //
 // Run: node --import tsx test/siwc-statement-cap.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { siwcDigest } from "../src/core/siwc.js";
 import { verifyDigest } from "../src/vendor/cairnx-spv.js";
 import { generate } from "../src/core/account.js";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+globalThis.fetch = async () => new Response("{}", { status: 503 });
 
 const ORIGIN = "https://casino.example";
 const NONCE = "abc123def456";

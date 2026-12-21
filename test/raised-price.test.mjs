@@ -23,6 +23,8 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+globalThis.fetch = async () => new Response("{}", { status: 503 });
 
 const { check, done } = checker("a price above the wallet's fee:");
 const rules = (perTx, perByte) => ({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: perByte, per_tx: perTx }, min_output: 10_000 }, node_min_fee: null });
