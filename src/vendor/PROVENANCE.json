@@ -3,7 +3,7 @@
   "packages": {
     "@inversealtruism/cairnx-core": {
       "version": "0.2.21",
-      "integrity": "sha512-hA/lmgIgTwFSoXKSpy5chu2ecrgs0mlUAq2f2Zc6uDOmXTqSCVHfPZvKLD0GrQabP18KEZAkK96SSn2YSyFrvQ=="
+      "integrity": "sha512-fPElQ7JYuu6ZOzg+XHgQ6bB2zwm6Aio1SL78gbcN/c+fN2w+yX/0DqdAMPBd8x0h2BPWYpvhbSM67fsotJNFdQ=="
     },
     "@inversealtruism/csd-client": {
       "version": "0.1.28",
