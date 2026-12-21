@@ -15,9 +15,16 @@
 //       signed body is byte for byte the one 0.4.1 at bca5822 signed for the same payment (BASE_BODY, its sha256).
 //   (7) honest, max and merge: Max fills the most one send takes, Review shows 0.01 CSD, that fee is signed; Merge coins
 //       shows the fee its transaction pays.
+//   (8) popup-asked-99: every server refuses a payment from a coin of 2,000 CSD for its price and names 99 CSD (the
+//       audit's pr3): "Review with this fee" opens a review whose [FEE_HIGH] line is on screen above Confirm, which reads
+//       "Send anyway"; nothing at that fee is signed until it is clicked, then it is. page-high: a page's send at 99 CSD:
+//       the window paints [FEE_HIGH] first and Approve reads "Sign anyway"; nothing is signed before the click.
+//       Honest: popup-asked-002 (0.02 CSD) and popup-asked-099 (0.99 CSD, the audit's pr1): no line, "Confirm send",
+//       the body's sha256 printed for the comparison with 01b3760; page-plain: no line, "Approve".
 // Mutations (each red): MUTATE_REVIEW_ASKED_FEE (Review shows the asked fee) -> 1, 2, 4; MUTATE_WINDOW_ASKED_FEE (the
 // window keeps the asked fee) -> 3, 5; MUTATE_SHOWN_UNBOUND -> 4, 5 (the changed fee signed unseen); MUTATE_SHOWN_NOT_SENT
-// (the window passes no fee) -> 5; MUTATE_FEE_NOW_NO_REVIEW (no button) -> 4; MUTATE_FEE_NOW_DROPPED -> 5.
+// (the window passes no fee) -> 5; MUTATE_FEE_NOW_NO_REVIEW (no button) -> 4; MUTATE_FEE_NOW_DROPPED -> 5;
+// MUTATE_NO_HIGH_FEE_LINE (clearsign.ts) -> 8.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // Run: node --import tsx test/fee-settled-chrome.test.mjs [case]
 // routes the second host itself: its stub answers every host alike, so both servers' bodies are counted
@@ -26,7 +33,7 @@ import { thisCase, inChild, result } from "./helpers/workercase.mjs";
 import { checker } from "./helpers/check.mjs";
 import { findChromium } from "../scripts/playwright-core.mjs";
 
-const CASES = ["popup-max-change", "popup-two-coins", "page-max-change", "popup-changed", "page-changed", "popup-plain", "page-plain", "max", "merge"];
+const CASES = ["popup-max-change", "popup-two-coins", "page-max-change", "popup-changed", "page-changed", "popup-plain", "page-plain", "max", "merge", "popup-asked-002", "popup-asked-099", "popup-asked-99", "page-high"];
 // sha256 of the submitted body of a 1 CSD payment from one coin of 3 CSD at fee 0.01 CSD, from the key KEY below, as
 // 0.4.1 at bca5822 signed it (this file's popup-plain and page-plain run on that commit).
 const BASE_BODY = "66bf3288f4fbfc945695554ba83f4c102937c22b751c86147fb23611e828abd3";
@@ -47,13 +54,18 @@ if (!c) {
   const H = 50_000, COIN = 1e8, FEE = 1_000_000, TO = "0x" + "31".repeat(20), KEY = "0x" + "41".repeat(32), PW = "fee-settled-1234", D = "https://dapp.example";
   const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   // The network: the account's coins, every submitted body as received, and the routes a send reads.
-  const st = { tip: H, coins: [], submits: [], values: new Map(), me: "" };
+  // `price`: every server refuses a submit paying less for its own price, which /rules names (0: none).
+  const st = { tip: H, coins: [], submits: [], values: new Map(), me: "", price: 0 };
   const give = (values) => { st.coins = values.map((v, i) => mkCoin(v, i, {}, st.me)); for (const x of st.coins) st.values.set(`${x.coin.txid.toLowerCase()}:${x.coin.vout}`, x.coin.value); };
   globalThis.fetch = async (url, init) => {
     const u = new URL(String(url)), p = u.pathname, last = p.split("/").at(-1).toLowerCase();
     if (p.endsWith("/tip")) return json({ height: st.tip });
     if (/\/utxos(-all)?\//.test(p)) { const l = last === st.me ? st.coins.map((x) => x.coin) : []; return json({ confirmed_balance: l.reduce((n, x) => n + x.value, 0), utxos: l }); }
-    if (p.endsWith("/tx/submit")) { st.submits.push({ origin: u.origin, raw: String(init?.body ?? "") }); return json({ ok: true }); }
+    if (p.endsWith("/tx/submit")) {
+      st.submits.push({ origin: u.origin, raw: String(init?.body ?? "") });
+      return json(st.price && received().at(-1).fee < st.price ? { ok: false, code: "node_price", err: "refused" } : { ok: true });
+    }
+    if (p.endsWith("/rules")) return json({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: 10, per_tx: st.price }, min_output: 10_000 } });
     if (p.includes("/key/")) return json({ ok: true, address: last, tip_height: st.tip, key_records_from: 40_000, key: null, pending: null });
     if (p.includes("/explorer/api/proposals")) return json({ at: { height: st.tip, hash: "0x" + "ab".repeat(32) }, rows: [], next: null });
     const body = txReply(String(url), st.coins);
@@ -129,13 +141,13 @@ if (!c) {
     await until(async () => (await via("pending")).length === 1);
     const page = await windowOf();
     await settledWindow(page);
-    const d = await readWindow(page);
+    const d = await readWindow(page), label = await page.$eval("#btn-approve", (b) => b.textContent);
     await page.click("#btn-approve");
     const reply = await answerOf(answered);
     const got = await until(() => (received().length >= 2 ? received() : null), 5_000) ?? received();
     const fee = plain ? FEE : FEE + change;
     const want = plain ? { fee: "0.01 CSD", total: "1.01 CSD", after: "3 → ~1.99 CSD", note: "" } : { fee: fmt(fee), total: "3 CSD", after: "3 → ~0 CSD", note: foldLine(change) };
-    const shown = d.fee === want.fee && d.total === want.total && d.after === want.after && d.note === want.note;
+    const shown = d.fee === want.fee && d.total === want.total && d.after === want.after && d.note === want.note && !d.top.includes("usual 0.01 CSD") && label === "Approve";
     result({ ok: shown && got.length >= 2 && got.every((g) => g.fee === fee && g.paid[0] === amount) && reply?.result?.ok === true && (!plain || got.every((g) => g.sha === BASE_BODY)),
       line: `window: fee "${d.fee}", total "${d.total}", after "${d.after}", note "${d.note}" | signed fees ${got.map((g) => g.fee)} | page ok=${reply === "none" ? "no answer" : reply?.result?.ok} | body sha256 ${got[0]?.sha}` });
   }
@@ -180,6 +192,38 @@ if (!c) {
     const line = sentenceOf("FEE_NOW", undefined, { fee: "0.01005 CSD" }).text;
     result({ ok: first.fee === "0.01 CSD" && before === 0 && !waited && second.top.startsWith(line) && second.fee === "0.01005 CSD" && second.total === "1.01005 CSD" && second.note === foldLine(5_000) && got.length >= 2 && got.every((g) => g.fee === FEE + 5_000) && reply?.result?.ok === true,
       line: `first paint fee "${first.fee}"; Approve after the coins changed: bodies ${before}, page answered ${waited} | repaint: "${second.top.slice(0, 60)}" fee "${second.fee}" total "${second.total}" note "${second.note}" | Approve: signed ${got.map((g) => g.fee)}, page ok=${reply?.result?.ok}` });
+  }
+  if (c.startsWith("popup-asked-")) {
+    const asked = { "popup-asked-002": 2_000_000, "popup-asked-099": 99_000_000, "popup-asked-99": 99e8 }[c], high = asked > COIN;
+    give([2_000 * COIN]); st.price = asked;
+    const page = await popup();
+    await review(page, COIN);
+    await page.click("#btn-send-confirm");
+    await page.waitForFunction(() => !!document.querySelector("#msg button"), null, { timeout: 30_000 });
+    const button = await page.$eval("#msg button", (b) => b.textContent);
+    await page.click("#msg button");
+    await page.waitForFunction((f) => !document.getElementById("send-confirm").hidden && document.getElementById("c-fee").textContent === f, fmt(asked), { timeout: 20_000 });
+    const warn = await txt(page, "#c-warn"), label = await page.$eval("#btn-send-confirm", (b) => b.textContent), atAsked = () => received().filter((g) => g.fee === asked);
+    const before = atAsked().length, sent = await confirm(page);
+    const got = await until(() => (atAsked().length >= 2 ? atAsked() : null), 5_000) ?? atAsked();
+    const line = sentenceOf("FEE_HIGH", undefined, { fee: fmt(asked), times: Math.floor(asked / FEE).toLocaleString("en-US") }).text;
+    const shown = high ? warn.includes(line) && label === "Send anyway" : !warn.includes("usual 0.01 CSD") && label === "Confirm send";
+    result({ ok: button === "Review with this fee" && shown && before === 0 && got.length >= 2 && got.every((g) => g.paid[0] === COIN) && /^Sent/.test(sent),
+      line: `[${button}] review fee ${fmt(asked)}: line "${warn.slice(0, 80)}", button "${label}" | at that fee before the click ${before}, after ${got.length} | "${sent.slice(0, 30)}" | body sha256 ${got[0]?.sha}` });
+  }
+  if (c === "page-high") {
+    give([2_000 * COIN]);
+    const fee = 99e8, answered = dapp("send", { to: TO, amount: COIN, fee });
+    await until(async () => (await via("pending")).length === 1);
+    const page = await windowOf();
+    await settledWindow(page);
+    const d = await readWindow(page), label = await page.$eval("#btn-approve", (b) => b.textContent), before = received().length;
+    await page.click("#btn-approve");
+    const reply = await answerOf(answered);
+    const got = await until(() => (received().length >= 2 ? received() : null), 5_000) ?? received();
+    const line = sentenceOf("FEE_HIGH", undefined, { fee: "99 CSD", times: "9,900" }).text;
+    result({ ok: d.top === line && label === "Sign anyway" && before === 0 && got.length >= 2 && got.every((g) => g.fee === fee) && reply?.result?.ok === true,
+      line: `window: first row "${d.top.slice(0, 90)}", Approve "${label}" | bodies before ${before}, after: fees ${got.map((g) => g.fee)} | page ok=${reply === "none" ? "no answer" : reply?.result?.ok}` });
   }
   if (c === "max") {
     give([3 * COIN]);

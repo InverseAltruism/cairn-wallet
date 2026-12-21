@@ -8,8 +8,8 @@ export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}`, `{cap}`, `{fee}` and
  *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
  *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
- *  new key's commitment shortened ("0x1a2b...9f0e"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string };
+ *  new key's commitment shortened ("0x1a2b...9f0e"), `{times}` a whole number as "9,900". */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; times?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -30,8 +30,11 @@ export const SENTENCES = {
   // current price.
   // The same with what the servers ask now (core/price.ts). A draft for the owner.
   R4_ASKED: { text: "The network asks {fee} for this payment now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee. {fee} is the lowest fee one of them names for a transaction of this size." },
-  // Every fee the servers name is past the most this wallet offers on their word (core/node.ts signSubmit): none is offered.
-  R4_OVER: { text: "The network asks more than {cap} for this payment, the most this wallet offers. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, and every fee they name is past {cap}, the most this wallet offers on their word." },
+  // Every fee the servers name is past the most this wallet pays for the payment (core/node.ts feeCapOf): none is offered.
+  R4_OVER: { text: "The network asks more than {cap} for this payment, the most this wallet pays. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, and every fee they name is past {cap}, the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD." },
+  // A fee past core/txvalidate.ts MAX_ASKED_FEE where it is agreed to (the send review, the merge sheet, the approval
+  // window): above the button, which then reads as a choice (HIGH_FEE_BUTTONS, or "Sign anyway" in the window).
+  FEE_HIGH: { text: "The fee is {fee}, at least {times} times the usual 0.01 CSD. Agree only if you expect it.", tone: "red", details: "A payment usually pays 0.01 CSD. A fee above 1 CSD is signed only after this click; nothing is sent before it." },
   R4_PRICE: { text: "The fee is too low for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
@@ -154,6 +157,8 @@ export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel"
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
 /** [SIGN_HELD]'s two buttons, in the popup's status line and the approval window. */
 export const HELD_BUTTONS = LAPSE_BUTTONS;
+/** The send review's buttons when its fee is past MAX_ASKED_FEE ([FEE_HIGH] above them): the same choice. */
+export const HIGH_FEE_BUTTONS = LAPSE_BUTTONS;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
 /** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */

@@ -47,8 +47,11 @@
   epochs, are behind a Details button, closed on every request; a warning is never behind it.
 - A coin list from a server with an entry that is not a coin (a null, a number) is taken as a bad answer and the next
   server is asked; Send, Review and Max used to stop with an internal error.
-- After every server refused a payment for its own price, the wallet offers their price only up to 1 CSD (and the
-  payment's own fee cap). Past that it says the network asks more than the wallet offers, and offers no fee.
+- After every server refused a payment for its own price, the wallet offers their price only up to the most it pays for
+  that payment (the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD); past that it says the network asks
+  more and offers no fee. A fee above 1 CSD comes with a red line above the button, "The fee is 99 CSD, at least 9,900
+  times the usual 0.01 CSD. Agree only if you expect it.", in Send's review, in Merge coins and in the approval window,
+  where the buttons then read "Send anyway" or "Sign anyway" and "Cancel".
 - The height a payment is signed for no longer rests on the main server alone: when its tip and the wallet's own
   headers put the next block below the upgrade height, the other two servers' tips that come within 1.5 s are weighed,
   and one past it wins. A main server behind the chain no longer stops a post-quantum account's payments, nor gets an

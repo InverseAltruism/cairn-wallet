@@ -16,7 +16,7 @@ export function nodePriceOf(body: unknown): Price | null {
   return b.ok === true && amount(p.per_tx) && amount(p.per_byte) ? { perTx: p.per_tx, perByte: p.per_byte } : null;
 }
 /** The lowest fee above `refused` that one of the RPC's servers asks for a transaction of `bytes` bytes, at most `cap` (the
- *  most this wallet offers for that transaction on the servers' word, node.ts signSubmit); "over" when every fee named above `refused` is past
+ *  most this wallet pays for that transaction, node.ts feeCapOf); "over" when every fee named above `refused` is past
  *  `cap`; null when none names one. */
 export async function askedFee(rpc: string, bytes: number, refused: number, cap: number, fetchImpl: NetFetch = foregroundFetch): Promise<number | "over" | null> {
   const bases = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc) ? [rpc] : serving("rpc", hostList()).map((h) => routeOf(h, RPC_PATH));

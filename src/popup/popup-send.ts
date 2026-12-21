@@ -1,6 +1,7 @@
 // Sending CSD: recipient and amount, the review, the signature.
 import { formatUnits, parseUnits } from "../core/cairnx.js";
-import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr, foldNote } from "./clearsign.js";
+import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr, foldNote, highFeeCheck } from "./clearsign.js";
+import { USUAL_FEE } from "../core/txvalidate.js";
 import { call } from "./popup-bridge.js";
 import { $, msg, showFold, val } from "./popup-dom.js";
 import { balanceState, beginReview, curAddr, namedH, reviewCurrent, reviewState } from "./popup-state.js";
@@ -8,7 +9,7 @@ import { openPanel } from "./popup-panels.js";
 import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
 import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
 import { CSD_CHECK_UI, type NameCheck } from "./popup-namecheck.js";
-import { maxRefusedText, sentenceOf, unspendableKey } from "./sentences.js";
+import { HIGH_FEE_BUTTONS, maxRefusedText, sentenceOf, unspendableKey } from "./sentences.js";
 
 $("btn-send-t").addEventListener("click", () => { openPanel("send-form"); resetMax(); updateSendEstimate(); });
 
@@ -83,7 +84,7 @@ balanceState.onChange = updateSendEstimate;
 // amount, fee, and projected balance-after (defends against address-poisoning /
 // clipboard-swap; the user verifies exactly what will be signed), warns on a
 // never-seen-before recipient, and hard-flags a poisoning lookalike.
-const SEND_FEE = 1_000_000; // 0.01 CSD
+const SEND_FEE = USUAL_FEE;
 // What a send of this popup pays: SEND_FEE, until the servers ask more and the user reviews with it.
 let sendFee = SEND_FEE;
 /** The fee a send or a merge of this popup pays now. */
@@ -129,17 +130,17 @@ async function reviewSend(check: NameCheck | null, atLeast = 0) {
   // look-alike status; verifying the resolved address is the whole defense the wallet can offer here.
   // Same rule as the approval window: a negative balance-after keeps Confirm down (the engine's
   // INSUFFICIENT refusal stays the backstop). An unreadable balance does not block.
-  const short = !!b && Number(b.confirmed) - amt - shown < 0;
+  const short = !!b && Number(b.confirmed) - amt - shown < 0, high = highFeeCheck(shown);
   const paintWarn = (r: Recipient) => {
     const warn = composeSendWarning(lookalike, firstTime, nameCheck(r), CSD_FLOW.noun, redirectName);
-    setWarn($("c-warn") as HTMLElement, short ? [{ tier: "danger", html: escapeHtml(balanceShortNote("Go back")) }, ...warn] : warn);
+    setWarn($("c-warn") as HTMLElement, [...(short ? [{ tier: "danger" as const, html: escapeHtml(balanceShortNote("Go back")) }] : []), ...(high ? [high] : []), ...warn]);
   };
   paintWarn(rr);
   // freeze the reviewed values; confirm signs THIS, not the live (still-visible) inputs
   // signer snapshot (A1/POPUP-SEND-RACE-2): see the token-review note; same race, same backstop.
   const snap = { to, amt, fee, shown, name: rr.name ?? null, verified: rr.verified, lapseShown: rr.lapseUnconfirmed === true, signer: curAddr, check: rr.unchecked ?? null }; // verified for the L7 confirm-time regression check
   reviewState.reviewedSend = snap;
-  armReview(CSD_FLOW, short, reviewButtons(!!redirectName, rr.lapseUnconfirmed, !!rr.unchecked));
+  armReview(CSD_FLOW, short, reviewButtons(!!redirectName, rr.lapseUnconfirmed, !!rr.unchecked) ?? (high ? HIGH_FEE_BUTTONS : null));
   if (snap.check) watchUncheckedReview(CSD_FLOW, () => reviewState.reviewedSend, snap);
   repaintOnLift(rr, () => reviewState.reviewedSend === snap && reviewUntouched(snap), paintWarn);
 }

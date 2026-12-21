@@ -10,10 +10,11 @@
 //       fee its sheet showed, not the raised one.
 //   (6) the merge sheet: a merge every server refuses for its price names it and offers the review at that fee, which
 //       Confirm then signs; honest: a merge refused for anything else offers none.
-//   (7) a price past the most this wallet offers on the servers' word (the smaller of node.ts feeCapOf and
-//       txvalidate.ts MAX_ASKED_FEE, 1 CSD): no fee offered, the line names that most; the audit's pr3 (99 CSD on a coin
-//       of 2,000 CSD) refused, its pr1 (0.99 CSD) offered by design; paired: 1 CSD offered.
-// Mutations (each red): MUTATE_PRICE_RANGE -> 2, 7; MUTATE_NO_ASKED_BOUND (node.ts: feeCapOf alone) -> 7; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
+//   (7) a price within the most this wallet pays (node.ts feeCapOf) is offered, the audit's pr3 (99 CSD on a coin of
+//       2,000 CSD) and pr1 (0.99 CSD) included; past it no fee is offered and the line names that most.
+//   (8) a fee past MAX_ASKED_FEE (1 CSD) in the merge sheet: [FEE_HIGH] above Confirm; 0.025 CSD: none. The send
+//       review and the approval window: test/fee-settled-chrome.test.mjs.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2, 7; MUTATE_NO_HIGH_FEE_LINE (clearsign.ts) -> 8; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
 // Run: npx tsx test/raised-price.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
@@ -59,10 +60,10 @@ const offline = async () => { throw new TypeError("fetch failed (no network in t
   check(`(3) refused for anything else: no price is asked for (${other.code}, ${asked})`, other.ok === false && other.askedFee === undefined && asked === 0);
   globalThis.fetch = offline;
 }
-// (7) The most the wallet offers on the servers' word (node.ts signSubmit: the smaller of feeCapOf of the coins it spends
-// and txvalidate.ts MAX_ASKED_FEE, 1 CSD). A price past it: no fee is offered, the result carries that most, its line
-// says so, and nothing more is signed. The audit's cases: pr3, 99 CSD asked on a coin of 2,000 CSD (feeCapOf there is
-// 100 CSD), refused; pr1, 0.99 CSD asked, offered by design (under 1 CSD). Paired: 1 CSD itself is offered.
+// (7) A price the servers ask is offered up to the most this wallet pays for the payment (node.ts feeCapOf: the larger of
+// 1 CSD and 10% of the coins it spends, at most 100 CSD); past it no fee is offered, the result carries that most and
+// its line says so, and nothing more is signed. The audit's pr3, 99 CSD asked on a coin of 2,000 CSD (feeCapOf 100 CSD),
+// is offered (the review then warns, (8)); pr1, 0.99 CSD, is offered. 1.5 CSD on 9 CSD of coins (feeCapOf 1 CSD) is not.
 async function priced(coin, price) {
   const H = 50_000, s = stub([mkCoin(coin, 7)], H + 5), RCPT = "0x" + "11".repeat(20), bodies = [];
   globalThis.fetch = async (url, init) => {
@@ -78,14 +79,14 @@ async function priced(coin, price) {
   return { r, line, signed: new Set(bodies).size };
 }
 {
-  const OVER = "The network asks more than 1 CSD for this payment, the most this wallet offers. Nothing was sent.";
-  const refused = (x) => x.r.ok === false && x.r.reason === "NODE_PRICE" && x.r.askedFee === undefined && x.r.feeCap === 100_000_000 && x.signed === 1 && x.line === OVER;
+  const OVER = "The network asks more than 1 CSD for this payment, the most this wallet pays. Nothing was sent.";
   const say = (x) => `${x.r.reason}, asked ${x.r.askedFee}, cap ${x.r.feeCap}, ${x.signed} signing: "${x.line}"`;
-  const pr3 = await priced(2_000e8, 99e8), small = await priced(9e8, 150_000_000), pr1 = await priced(2_000e8, 99_000_000), one = await priced(9e8, 100_000_000);
-  check(`(7) pr3: 99 CSD asked on a coin of 2,000 CSD: no fee offered, 1 CSD named, nothing more signed (${say(pr3)})`, refused(pr3));
-  check(`(7) 1.5 CSD asked on 9 CSD of coins: the same (${say(small)})`, refused(small));
-  check(`(7) pr1: 0.99 CSD asked on 2,000 CSD: offered, by design (${say(pr1)})`, pr1.r.ok === false && pr1.r.askedFee === 99_000_000 && pr1.r.feeCap === undefined);
-  check(`(7) paired: 1 CSD asked, the most it offers: offered (${say(one)})`, one.r.ok === false && one.r.askedFee === 100_000_000 && one.r.feeCap === undefined);
+  const offered = (x, fee) => x.r.ok === false && x.r.reason === "NODE_PRICE" && x.r.askedFee === fee && x.r.feeCap === undefined && x.signed === 1;
+  const pr3 = await priced(2_000e8, 99e8), pr1 = await priced(2_000e8, 99_000_000), over = await priced(9e8, 150_000_000);
+  check(`(7) pr3: 99 CSD asked on a coin of 2,000 CSD: offered, within the wallet's own cap (${say(pr3)})`, offered(pr3, 99e8));
+  check(`(7) pr1: 0.99 CSD asked: offered (${say(pr1)})`, offered(pr1, 99_000_000));
+  check(`(7) 1.5 CSD asked on 9 CSD of coins, past its cap of 1 CSD: no fee offered, the cap named, nothing more signed (${say(over)})`,
+    over.r.ok === false && over.r.askedFee === undefined && over.r.feeCap === 100_000_000 && over.signed === 1 && over.line === OVER);
 }
 // (4)
 {
@@ -130,5 +131,12 @@ async function priced(coin, price) {
   const buttons = made.filter((b) => b.textContent === "Review with this fee").length;
   await openConsolidatePanel(true); await flush(); await byId("btn-consolidate-confirm").click(); await flush();
   check("(6) honest: a merge refused for anything else offers no review at another fee", made.filter((b) => b.textContent === "Review with this fee").length === buttons && merged.length === paid + 3);
+  // (8)
+  const highLine = sentenceOf("FEE_HIGH", undefined, { fee: "99 CSD", times: "9,900" }).text, warnOf = () => (byId("cs-warn").hidden ? "" : byId("cs-warn").innerHTML);
+  await openConsolidatePanel(true, 99e8); await flush();
+  const high = warnOf(), signedBefore = merged.length;
+  await openConsolidatePanel(true, 2_500_000); await flush();
+  check(`(8) the merge sheet at 99 CSD carries [FEE_HIGH] above Confirm, nothing signed by showing it; at 0.025 CSD none (${high.slice(0, 90)} | ${warnOf() || "none"})`,
+    high.includes(highLine) && /check danger|danger/.test(high) && merged.length === signedBefore && warnOf() === "");
 }
 done("raised-price");

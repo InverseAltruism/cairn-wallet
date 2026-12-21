@@ -409,12 +409,14 @@ test/provider-discovery.test.mjs pins the discovery part.
   start and deleted with the account or by reset (test/upgrade.test.mjs, test/upgrade-table.test.mjs,
   test/upgrade-rules.test.mjs, test/upgrade-record-proven.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
-  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee and at most the most the wallet offers
-  on the servers' word (`txvalidate.ts` `MAX_ASKED_FEE`, 1 CSD, within `node.ts` `feeCapOf` of the inputs; `signSubmit`),
-  on the result as `askedFee`. The send sheet offers the review
+  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee and at most the most the wallet pays
+  for that transaction (`node.ts` `feeCapOf` of its inputs), on the result as `askedFee`. The send sheet offers the review
   with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it. When every answer is past that most, no fee is
   offered: the result carries the most as `feeCap` and the line says the network asks more (`R4_OVER`,
-  test/raised-price.test.mjs).
+  test/raised-price.test.mjs). A fee past `txvalidate.ts` `MAX_ASKED_FEE` (1 CSD) is agreed to under the red line
+  [FEE_HIGH] (`clearsign.ts` `highFeeCheck`): in the send review above Confirm, which reads "Send anyway"; in the merge
+  sheet above Confirm; in the approval window first on the request, with "Sign anyway"/"Cancel"
+  (test/fee-settled-chrome.test.mjs (8)).
 - `recordtag.ts`: the 12-bit marker in a record's fee, by which the words find their accounts in the network's list. Fixed
   for good; its values come from a second program (test/fixtures/record_tag.py, test/recordtag.test.mjs).
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
