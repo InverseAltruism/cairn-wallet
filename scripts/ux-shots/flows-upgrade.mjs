@@ -8,6 +8,7 @@ import { freshWorld, via, PW } from "./world.mjs";
 import { later, loaded, press, toHome } from "./flows-popup.mjs";
 import { POPUP, WIDTH } from "./shooter.mjs";
 import { phoneFaults } from "../../test/helpers/pagecheck.mjs";
+import { swappedCopy } from "../../test/helpers/wrongcopy.mjs";
 
 /** A phone's page, where the upgrade's page and the help page must read and work. */
 const PHONE = { width: 390, height: 844 };
@@ -48,8 +49,7 @@ async function page_(walk) {
   const words = (await page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
   await act(page, "saved"); await on(page, "Enter your 24 words");
   await withPhone(walk, page, "upgrade-page", "06-enter", "[I saved them]: the copy is asked for");
-  const l = words.split(" "), bad = [...l]; [bad[4], bad[5]] = [l[5], l[4]];
-  await page.fill("#u-copy", bad.join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong");
+  await page.fill("#u-copy", swappedCopy(words).copy); await act(page, "enter"); await page.waitForSelector("#u-wrong");
   await withPhone(walk, page, "upgrade-page", "07-wrong-copy", "two words swapped: the places named, nothing sent");
   await page.fill("#u-copy", words);
   await walk.strip(page, "upgrade-page", "08-run", "the right copy: each account's record is made and sent, to the end", () => act(page, "enter"), { at: [0, 200, 500, 1000, 2000, 3500] });
