@@ -14,6 +14,8 @@ const selectInputs = (utxos: any[], need: number, exclude?: ReadonlySet<string>)
 import { mkCoin, txReply } from "./_coin.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex } from "@noble/hashes/utils";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+(globalThis as any).fetch = async () => new Response("{}", { status: 503 });
 // An account with an old key, which signs below H: a wallet made by Create has new-form accounts, which do not. The key
 // for one account (no search of words, so nothing asked of a server); the words where the test is about them.
 const OLD_KEY = "0x" + "4b".repeat(32), OLD_WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";

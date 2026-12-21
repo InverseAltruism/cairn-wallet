@@ -2,6 +2,7 @@
 // @inversealtruism/csd-siwc (pinned message + digest computed from that package), (2) sign/verify
 // round-trips, (3) the digest is disjoint from the tx sighash + legacy login digest, and
 // (4) wallet.signInWithCsd() binds the attested origin and enforces domain/uri/nonce.
+import "./helpers/backup-host.mjs";
 import { buildSiwcMessage, siwcDigest, CSD_CHAIN_MAINNET, originToDomain, type SiwcFields } from "../src/core/siwc.js";
 import { signSighash, loginDigest, serialize, sighash as txSighash, type Tx } from "../src/core/csdtx.js";
 import { verifyDigest } from "../src/vendor/cairnx-spv.js";
@@ -11,6 +12,8 @@ import { describe, costBlock, debitOf } from "../src/popup/clearsign.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { utf8ToBytes, bytesToHex, concatBytes } from "@noble/hashes/utils";
 import { generate } from "../src/core/account.js";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+(globalThis as any).fetch = async () => new Response("{}", { status: 503 });
 
 declare const process: { exit(code: number): void };
 declare const Buffer: any;
