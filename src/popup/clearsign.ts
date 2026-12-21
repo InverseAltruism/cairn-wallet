@@ -7,6 +7,7 @@ import { heightOf, lowestChainHeight } from "../core/chainbound.js";
 import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
+import { MAX_ASKED_FEE, USUAL_FEE } from "../core/txvalidate.js";
 import { opaqueOrigin } from "../core/origin.js";
 import { APPROVE, approveLine, nameKeyOf, sentenceKeyOf, sentenceOf, viaText, type ApproveLine, type SentenceKey } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
@@ -198,6 +199,14 @@ export function feeValue(raw: number, fallback = 0): string {
   if (fee === null) return `<span class="err">invalid amount</span>`;
   const warn = fee > FEE_WARN ? ` <span class="err">⚠ unusually large fee</span>` : "";
   return `${fmtCsd(fee)}${warn}`;
+}
+
+/** [FEE_HIGH], the red line above the button where a fee past MAX_ASKED_FEE is agreed to (the send review, the merge
+ *  sheet, the approval window); null for a fee within it. */
+export function highFeeCheck(fee: number): Check | null {
+  if (!Number.isSafeInteger(fee) || fee <= MAX_ASKED_FEE) return null; // MUTATE_NO_HIGH_FEE_LINE
+  const times = Math.floor(fee / USUAL_FEE).toLocaleString("en-US");
+  return { tier: "danger", html: escapeHtml(sentenceOf("FEE_HIGH", undefined, { fee: fmtCsd(fee), times }).text) };
 }
 
 // A propose's dApp-supplied `expiresEpoch` IS signed (csdtx.ts u64) but was never shown: a site could

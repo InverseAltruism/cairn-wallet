@@ -51,7 +51,8 @@ function route(main, backup) {
 }
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 // the coin reads (a list, a source, the tip) at a host other than the main one; a key state read from H goes to every host
-const otherReads = () => log.filter((e) => e.host !== "main" && /\/(utxos|utxos-all|tx|tip)(\/|$)/.test(e.u.replace(/^https?:\/\/[^/]+(\/api\/rpc)?/, "")) && !e.u.endsWith("/tx/submit"));
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const otherReads = () => log.filter((e) => e.host !== "main" && /\/(utxos|utxos-all|tx)(\/|$)/.test(e.u.replace(/^https?:\/\/[^/]+(\/api\/rpc)?/, "")) && !e.u.endsWith("/tx/submit"));
 const inputsOf = (e) => (e ? JSON.parse(e.body).tx.inputs.length : 0);
 async function wallet(h) {
   const store = memoryStore();

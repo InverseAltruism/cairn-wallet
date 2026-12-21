@@ -1,5 +1,6 @@
 // The coin count in Settings and the Merge coins sheet.
-import { fmtCsd, fmtBalance } from "./clearsign.js";
+import { fmtCsd, fmtBalance, highFeeCheck } from "./clearsign.js";
+import { setWarn } from "./popup-sendflow.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
 import { $, busy, msg, msgAction } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
@@ -51,6 +52,7 @@ export async function openConsolidatePanel(force = false, asked = 0) {
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
   $("cs-say").textContent = "";
+  setWarn($("cs-warn") as HTMLElement, []);
   try {
     mergeFee = Math.max(sendFeeNow(), asked);
     const [p, away] = await Promise.all([call("consolidatePreview", mergeFee, true), awayNote(curAddr)]);   // a merge the user asked for (node.ts consolidatePreview)
@@ -60,6 +62,8 @@ export async function openConsolidatePanel(force = false, asked = 0) {
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";
     $("cs-fee").textContent = fmtCsd(mergeFee);
+    const high = highFeeCheck(mergeFee);   // [FEE_HIGH] above Confirm, with the fee it shows
+    setWarn($("cs-warn") as HTMLElement, high ? [high] : []);
     $("cs-out").textContent = fmtBalance(p.out) + " CSD";
     $("cs-say").textContent = reviewLine("MERGE", { n: p.merge });
     // Round plan: merging 512 coins into 1 retires 511 per pass, and intermediate outputs get

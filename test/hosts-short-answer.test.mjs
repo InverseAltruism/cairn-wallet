@@ -82,7 +82,8 @@ function route(main, backup) {
     return (host === "main" ? main : backup)(u, init);
   };
 }
-const reads = (host) => log.filter((e) => e.host === host && !e.u.endsWith("/tx/submit"));
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const reads = (host) => log.filter((e) => e.host === host && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip"));
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 // slow main: its coin list comes HEDGE_MS + 300 ms after the request, so the second host (asked at HEDGE_MS) answers first
 const SLOW = HEDGE_MS + 300;

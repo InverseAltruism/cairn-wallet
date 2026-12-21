@@ -462,8 +462,14 @@ test/provider-discovery.test.mjs pins the discovery part.
   start and deleted with the account or by reset (test/upgrade.test.mjs, test/upgrade-table.test.mjs,
   test/upgrade-rules.test.mjs, test/upgrade-record-proven.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
-  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send
-  sheet offers the review with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it (test/raised-price.test.mjs).
+  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee and at most the most the wallet pays
+  for that transaction (`node.ts` `feeCapOf` of its inputs), on the result as `askedFee`. The send sheet offers the review
+  with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it. When every answer is past that most, no fee is
+  offered: the result carries the most as `feeCap` and the line says the network asks more (`R4_OVER`,
+  test/raised-price.test.mjs). A fee past `txvalidate.ts` `MAX_ASKED_FEE` (1 CSD) is agreed to under the red line
+  [FEE_HIGH] (`clearsign.ts` `highFeeCheck`): in the send review above Confirm, which reads "Send anyway"; in the merge
+  sheet above Confirm; in the approval window first on the request, with "Sign anyway"/"Cancel"
+  (test/fee-settled-chrome.test.mjs (8)).
 - `recordtag.ts`: the 12-bit marker in a record's fee, by which the words find their accounts in the network's list. Fixed
   for good; its values come from a second program (test/fixtures/record_tag.py, test/recordtag.test.mjs).
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
@@ -707,7 +713,8 @@ tip and cleared only by the row settling; the proofs of open rows the main host 
 
 ### The send engine (`node.ts`, `coinverify.ts`, `txvalidate.ts`)
 
-`node.ts` reads the coin lists and runs a spend across the hosts; `coinverify.ts` holds the per-coin source checks,
+`node.ts` reads the coin lists and runs a spend across the hosts (a list with an entry that is not an object is a
+malformed answer, so the next host is asked, test/coin-list-entries.test.mjs); `coinverify.ts` holds the per-coin source checks,
 the skip caches, one host's selection (`selectOnHost`, `mergeOnHost`) and the spendability predicate
 (`spendableCoins`); `txvalidate.ts` holds the checks of a request that need no coins (outputs, fees, the zero
 address, a proposal's and an attest's fields). `assembleValueTx` (`node.ts`) is the single chokepoint for every value
@@ -768,7 +775,9 @@ Beside it:
   locktime, a Propose in `csd.key` with the record's text, the commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
   (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
-  (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
+  (`tipAt` refuses an answer that is not a height, so the next host is asked; while the held tip is below H - 1, a
+  first answer below H - 1 is weighed against the other default hosts' within `HEDGE_MS` and one at or above H - 1 wins,
+  `node.ts` `tipRead` with `atLeast`, `hosts.ts` `firstAnswerUnless`) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of
   a light client already built (a spend never builds or syncs one, so it waits on no header page), refused
   `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with no tip read the held tip decides from H - 1;

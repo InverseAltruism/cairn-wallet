@@ -1,7 +1,7 @@
 // MetaMask-style approval window: opened by the background when a site calls
 // window.cairn.*. Unlock if needed, review the request, approve/reject. Closes
 // itself when the queue is empty. The pure "what am I signing?" formatters live in ./clearsign (unit-tested).
-import { describe, debitOf, costBlock, fmtCsd, sendQuoteOf, shownFeeOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
+import { describe, debitOf, costBlock, fmtCsd, sendQuoteOf, shownFeeOf, highFeeCheck, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
 import { nameActApproveGate, nameRecordCaution, otherDefaultTrade, readNameRecord, readNameRecordChecked, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN, SCORE_CANCEL } from "../core/cairnx.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
@@ -70,7 +70,8 @@ let current: any = null;
 // its cost rows show no less than that fee. `shownFee`: the fee this request's cost rows show now, which Approve passes
 // on as the most the send may pay (background.ts shownFeeFor).
 // `away`: the account on screen is one this wallet cannot sign for now (fillAway).
-const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true; feeNow?: number; shownFee?: number }>();
+// `highFee`: the fee this paint shows is past MAX_ASKED_FEE: [FEE_HIGH] is on it and the buttons read "Sign anyway"/"Cancel".
+const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true; feeNow?: number; shownFee?: number; highFee?: boolean }>();
 const rs = (id: string) => { let v = reviewState.get(id); if (!v) { v = {}; reviewState.set(id, v); } return v; };
 let renderedId: string | null = null; // only rebuild the request view when the request changes
 // The request whose "could not show" card (render's catch) is the request view now, or null. It describes the screen,
@@ -249,10 +250,14 @@ async function render() {
 // The reservation confirm step: after RESERVATION_UNCONFIRMED the request is painted again with the warning, and
 // Approve/Reject become "Sign anyway"/"Cancel". The warning goes first, above the fold. Part of the rebuild, so an unlock repaint keeps it.
 // A reveal after SEAL_UNPROVEN is painted the same way, with [Q5] and "Reveal anyway"/"Cancel".
+// A fee past MAX_ASKED_FEE is painted with [FEE_HIGH] first and "Sign anyway"/"Cancel" (labels only, as for a name caution).
 function paintUnconfirmed(id: string) {
   const u = rs(id).unconfirmed, seal = rs(id).sealCaution === true, held = rs(id).heldCaution === true, feeNow = rs(id).feeNow;
+  const high = current?.id === id ? highFeeCheck(shownFeeOf(current)) : null;
   warnedFor = u || seal || held ? id : null;
+  rs(id).highFee = high !== null;
   paintLabels(id);
+  if (high) $("req").insertAdjacentHTML("afterbegin", checkRow(high));
   if (feeNow !== undefined) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("FEE_NOW", "FEE_CHANGED", { fee: fmtCsd(feeNow) })) }));
   if (held) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("SIGN_HELD")) }));
   if (u) $("req").insertAdjacentHTML("afterbegin", reservationUnconfirmedHtml(u));
@@ -261,7 +266,7 @@ function paintUnconfirmed(id: string) {
 // A request whose paint carries a warning to acknowledge (the confirm step, or a name record's caution) has "Sign anyway"
 // and "Cancel", the safe choice with the filled `primary` style; the order is unchanged. Labels only: which button works
 // and when is the latch's and the gates' (armButtons, applyNfin).
-const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true || reviewState.get(id)?.sealCaution === true || reviewState.get(id)?.heldCaution === true;
+const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true || reviewState.get(id)?.sealCaution === true || reviewState.get(id)?.heldCaution === true || reviewState.get(id)?.highFee === true;
 function paintLabels(id: string) {
   const ack = acknowledges(id);
   const labels = reviewState.get(id)?.sealCaution ? { approve: REVEAL_ANYWAY, reject: ACKNOWLEDGE_LABELS.reject }

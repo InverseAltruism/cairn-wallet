@@ -32,8 +32,9 @@ export interface Spender {
   /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read (no tip read
    *  and no held tip), or HELD_BELOW_H when the only height is a held tip below H - 1 and the user has not chosen to
    *  send by it. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
-   *  is not a height, or has no next height (chainbound.ts nextHeightOf), counts as none; a held tip likewise. */
-  context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
+   *  is not a height, or has no next height (chainbound.ts nextHeightOf), counts as none; a held tip likewise. With
+   *  `atLeast`, a first answer below it is weighed against the other default hosts' (node.ts tipRead). */
+  context(tip: (atLeast?: number) => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. `record`: it is the wallet's own key record,
    *  which the account's old key signs whatever key the network names: no path here replaces a new key. */
   signing(at: SpendAt, record?: boolean): Promise<Signing | SignRefusal>;
@@ -83,8 +84,9 @@ export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRAS
 export const KEY_UNREAD: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "KEY_STATE", error: "couldn't read which key the network holds for this account; nothing was signed, try again in a moment" };
 /** An account with a new key only whose address the network names no key for (accountkind.ts "unnamed"). */
 export const KEY_NOT_NAMED: SignRefusal = { code: "KEY_NOT_NAMED", error: "the network names no new key for this address, and this wallet cannot move its coins until it does; nothing was signed" };
-/** A new-form address (accountkind.ts "newForm") whose spend would go into a block below H, or with H not named. */
-export const KEY_TOO_EARLY: SignRefusal = { code: "KEY_TOO_EARLY", error: "this account's coins can move from the upgrade height on, and the next block is below it; nothing was signed" };
+/** A new-form address (accountkind.ts "newForm") whose spend would go into a block below H by every height read (the
+ *  first host's tip, the other hosts' weighed beside it, the held tip), or with H not named. */
+export const KEY_TOO_EARLY: SignRefusal = { code: "KEY_TOO_EARLY", error: "this account's coins can move from the upgrade height on, and every height read puts the next block below it; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 
@@ -115,7 +117,10 @@ export function spendContext(host?: SpenderHost, opts: SpendOptions = {}): Spend
     if (!host || h === null) return NO_H;
     const held = host.heldTip();
     const fromHeld = nextHeightOf(held) || null;
-    const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
+    // While the held tip does not reach H, a first tip below H - 1 is weighed against the other hosts' (node.ts
+    // tipRead): one host behind the chain, or naming a lower tip, does not hold the next block below H. A first tip at or
+    // past H - 1 stands, with no other request.
+    const read = await tip(fromHeld !== null && fromHeld >= h ? undefined : h - 1).then((t) => nextHeightOf(t) || null, () => null);
     if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
     // With no tip read, the held tip decides from H; below it a light client does not show how far the network has gone
     // since, so it decides only after the user's "Send anyway".

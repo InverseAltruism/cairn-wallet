@@ -8,8 +8,8 @@ export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}`, `{cap}`, `{fee}` and
  *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
  *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
- *  new key's commitment shortened ("0x1a2b...9f0e"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string };
+ *  new key's commitment shortened ("0x1a2b...9f0e"), `{times}` a whole number as "9,900". */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string; times?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -30,6 +30,11 @@ export const SENTENCES = {
   // current price.
   // The same with what the servers ask now (core/price.ts). A draft for the owner.
   R4_ASKED: { text: "The network asks {fee} for this payment now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee. {fee} is the lowest fee one of them names for a transaction of this size." },
+  // Every fee the servers name is past the most this wallet pays for the payment (core/node.ts feeCapOf): none is offered.
+  R4_OVER: { text: "The network asks more than {cap} for this payment, the most this wallet pays. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, and every fee they name is past {cap}, the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD." },
+  // A fee past core/txvalidate.ts MAX_ASKED_FEE where it is agreed to (the send review, the merge sheet, the approval
+  // window): above the button, which then reads as a choice (HIGH_FEE_BUTTONS, or "Sign anyway" in the window).
+  FEE_HIGH: { text: "The fee is {fee}, at least {times} times the usual 0.01 CSD. Agree only if you expect it.", tone: "red", details: "A payment usually pays 0.01 CSD. A fee above 1 CSD is signed only after this click; nothing is sent before it." },
   R4_PRICE: { text: "The fee is too low for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
@@ -109,7 +114,7 @@ export const SENTENCES = {
   SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back." },
   // An account at its new key's own address, whose spend would go into a block below the upgrade height (core/signer.ts
   // KEY_TOO_EARLY). A draft for the owner.
-  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on; by the height this wallet read or holds, the next block is below it." },
+  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on. Every height this wallet read is below it, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on. The servers' heights that came in time and the headers this wallet holds all put the next block below it." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
@@ -155,6 +160,8 @@ export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel"
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
 /** [SIGN_HELD]'s two buttons, in the popup's status line and the approval window. */
 export const HELD_BUTTONS = LAPSE_BUTTONS;
+/** The send review's buttons when its fee is past MAX_ASKED_FEE ([FEE_HIGH] above them): the same choice. */
+export const HIGH_FEE_BUTTONS = LAPSE_BUTTONS;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
 /** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */
@@ -199,7 +206,7 @@ export type Flow = "send" | "fill" | "other";
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
 export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown; askedFee?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : Number.isSafeInteger(r?.feeCap) ? "R4_OVER" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "KEY_STATE") return "SIGN_KEY_STATE";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included

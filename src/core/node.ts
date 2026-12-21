@@ -43,18 +43,20 @@ async function postRaw(base: string, path: string, body: unknown): Promise<Submi
 /** A `/tip` answer that is not a height (chainbound.ts heightOf). */
 export class NotAHeight extends Error {}
 // An answer that is not a height throws, so firstAnswer asks the next host.
-export async function tipAt(host: string): Promise<number> {
-  const n = heightOf((await get(host, "/tip"))?.height);
+export async function tipAt(host: string, stop?: AbortSignal): Promise<number> {
+  const n = heightOf((await get(host, "/tip", GET_TIMEOUT_MS, stop))?.height);
   if (n === 0) throw new NotAHeight(`${host}/tip: the answer is not a height`);
   return n;
 }
 // The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).
-// tipRead's `by` is the host that gave the height (none for a node on this computer).
-export async function tipRead(rpc: string): Promise<{ height: number; by?: Host }> {
-  const a = await firstAnswer(rpc, tipAt, accountOrder());
+// tipRead's `by` is the host that gave the height (none for a node on this computer). `atLeast`: a first answer below it
+// is weighed against the other default hosts' within HEDGE_MS of it, and one at or above it wins (hosts.ts
+// firstAnswerUnless); a first answer at or above it returns at once, with no other request.
+export async function tipRead(rpc: string, atLeast?: number): Promise<{ height: number; by?: Host }> {
+  const a = atLeast === undefined ? await firstAnswer(rpc, tipAt, accountOrder()) : await firstAnswerUnless(rpc, tipAt, (t) => t >= atLeast, HEDGE_MS, accountOrder());
   return { height: a.value, ...(a.by ? { by: a.by } : {}) };
 }
-export async function tip(rpc: string): Promise<number> { return (await tipRead(rpc)).height; }
+export async function tip(rpc: string, atLeast?: number): Promise<number> { return (await tipRead(rpc, atLeast)).height; }
 // Display only; reads one host. The Cairn proxy answers /tx/:id/status (mined, pending or unknown across both backends); a
 // loopback node has no such route (404), so its /tx/:id says mined, or not mined (`definite` when its scan was
 // complete; it has no mempool view). null: nothing knowable this time.
@@ -97,7 +99,9 @@ export async function getProposal(rpc: string, txid: string): Promise<any | null
 // balanceAt reads one host; balance reads the wallet's hosts and says `via: "backup"` when the second host answered.
 async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promise<Balance> {
   const j = await get(host, `/utxos/${addr}?available=true`, GET_TIMEOUT_MS, stop);
-  if (!j || typeof j !== "object" || !Array.isArray(j.utxos)) throw new Error(`/utxos -> malformed response`);
+  // A list with an entry that is not an object is malformed as a body without one is, so firstAnswer asks the next host.
+  if (!j || typeof j !== "object" || !Array.isArray(j.utxos) || !j.utxos.every((u: unknown) => u !== null && typeof u === "object" && !Array.isArray(u)))
+    throw new Error(`/utxos -> malformed response`);
   return { confirmed: Number(j.confirmed_balance ?? 0), utxos: j.utxos, truncated: j.truncated === true };
 }
 // `need` (a gate's amount: a send's amount plus fee, a page request's debit, a token send's anchor fee): a first answer
@@ -220,7 +224,8 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // `fee`: the fee signed where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it); on a
 // FEE_CHANGED, the fee it would have paid.
 // `key`: the commitment of the new key that signed, left out for the old key; `askedFee`: what the servers ask now, when
-// every one refused for its price (price.ts). Both internal too.
+// every one refused for its price (price.ts). Both internal too. `feeCap` on such a refusal: every fee they ask is past
+// it, the most this wallet pays for the transaction, so none is offered.
 export interface SubmitResult { ok: boolean; txid?: string; key?: string; askedFee?: number; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
 
 // The duplicate rule's home is submitverdict.ts; cairn-sdk's classifySubmit names it here.
@@ -252,7 +257,8 @@ function submitResult(o: SubmitOutcome, localTxid: string): Omit<SubmitResult, "
 // Sign every input over OUR OWN codec sighash of the whole tx (signer.ts signTx), never a hash a server handed us, and
 // submit. Returns sighashMatch:true because WE computed the sighash.
 // `fee`: from H the fee the transaction pays, held against the rules' floor of its signed bytes before it is sent.
-async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
+// `cap`: the most this wallet pays for it (feeCapOf of its inputs), the most a fee the servers ask may be offered at.
+async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, cap: number, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
   const refused = signTx(tx, signing, own);
   if (refused) return { ok: false, ...refused, sighashMatch: false };
   const floor = fee === undefined ? 0 : rulesFeeFloor(serialize(tx).length);
@@ -287,9 +293,10 @@ async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, fee?: number
   const mainHolds = !!mainAnswer && holds(mainAnswer.verdict);
   if ((!mainAnswer && outcome.kind === "sent") || capped) keepLater(localTxid, later);
   const r = submitResult(outcome, localTxid);
-  // Refused for the servers' own price alone: what they ask now, for the user to agree to (price.ts).
-  const asked = r.reason === "NODE_PRICE" && fee !== undefined ? await askedFee(rpc, serialize(tx).length, fee) : null;
-  return { ...r, ...(asked !== null ? { askedFee: asked } : {}), hosts: answers.map(hostLog), mainHolds };
+  // Refused for the servers' own price alone: what they ask now, for the user to agree to (price.ts), or, when that is
+  // past what this wallet pays, that most (`feeCap`), and no fee is offered.
+  const asked = r.reason === "NODE_PRICE" && fee !== undefined ? await askedFee(rpc, serialize(tx).length, fee, cap) : null;
+  return { ...r, ...(asked === "over" ? { feeCap: cap } : asked !== null ? { askedFee: asked } : {}), hosts: answers.map(hostLog), mainHolds };
 }
 /** What a host's answer after the result says for the history row: the main host holds it, no host took it (the
  *  other host refused after the cap on the main host's refusal), or nothing settled. */
@@ -413,7 +420,7 @@ function atOnly(key: Spender, at: SpendAt): Spender {
 }
 /** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
  *  preview. */
-export function spendAtOf(rpc: string, spender: Pick<Spender, "context">): Promise<SpendAt | SignRefusal> { return spender.context(() => tip(rpc)); }
+export function spendAtOf(rpc: string, spender: Pick<Spender, "context">): Promise<SpendAt | SignRefusal> { return spender.context((atLeast) => tip(rpc, atLeast)); }
 // The tail of every value tx after its fee caps: the transaction over the verified `inputs`, `beforeSign` on its txid,
 // its signing at `at` (signer.ts), the submit, and the spent outpoints (and once sent their txids) on the result.
 // `fee`: from H the fee it pays, for the rules' floor (signAndSubmit). `own`: the wallet's own key record (upgrade.ts), the
@@ -427,7 +434,7 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   if (!signableLocktime(tx, own)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
   const signing = "code" in at ? at : await spender.signing(at, own !== undefined);
   if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
-  const r = await signAndSubmit(rpc, tx, signing, fee, own);
+  const r = await signAndSubmit(rpc, tx, signing, feeCapOf(inputs.reduce((s, i) => s + i.value, 0)), fee, own);
   if (r.reason === "OLD_KEY") spender.keyRefused?.();
   if (!r.txid) return r;
   return { ...r, ...(signing.commitment !== null ? { key: signing.commitment } : {}), inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };

@@ -66,6 +66,17 @@
   head, Max takes none from the amount, an outcome's Details none from the sheet behind its line, and the request band's
   buttons, the pickers' rows, Refresh and the approval window's Details each answer a whole 44 px tap. An outcome's
   button ("Review with this fee", "Merge coins now") stands under its line and Details.
+- A coin list from a server with an entry that is not a coin (a null, a number) is taken as a bad answer and the next
+  server is asked; Send, Review and Max used to stop with an internal error.
+- After every server refused a payment for its own price, the wallet offers their price only up to the most it pays for
+  that payment (the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD); past that it says the network asks
+  more and offers no fee. A fee above 1 CSD comes with a red line above the button, "The fee is 99 CSD, at least 9,900
+  times the usual 0.01 CSD. Agree only if you expect it.", in Send's review, in Merge coins and in the approval window,
+  where the buttons then read "Send anyway" or "Sign anyway" and "Cancel".
+- The height a payment is signed for no longer rests on the main server alone: when its tip and the wallet's own
+  headers put the next block below the upgrade height, the other two servers' tips that come within 1.5 s are weighed,
+  and one past it wins. A main server behind the chain no longer stops a post-quantum account's payments, nor gets an
+  upgraded account's payment signed with its old key.
 - "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
   words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
   upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),
