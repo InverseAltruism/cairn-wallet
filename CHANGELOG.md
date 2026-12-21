@@ -103,7 +103,10 @@
 - A wallet brought back from the browser's forced copy just after "upgrade sent", before the wallet had read the
   accounts' keys again, said "They were not upgraded" of imported accounts it had just upgraded and listed them only
   after Find accounts. What makes a record's key is now kept with the record before it is signed, so they come back
-  at once with their new key and are not named. A failed write of it only warns; the record is sent as before.
+  at once with their new key and are not named. A failed write of it only warns; the record is sent as before. An
+  account whose record was made and then refused or never sent comes back the same way, with a new key the network
+  does not name; the upgrade page's line for it now ends "If its upgrade was not sent, enter its own private key under
+  Accounts."
 - The old words and the old private key of an upgraded account are needed for one day after its upgrade is confirmed
   (720 blocks), not until "Confirmed": the account list keeps its line to keep them, and Reveal key the old key below
   the new one, until then. The account list says "Not upgraded" for an account that is not, from the switch-on height on.

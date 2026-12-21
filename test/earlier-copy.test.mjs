@@ -21,7 +21,8 @@
 //   (9) the storage lost seconds after "upgrade sent", before any read of the accounts' keys: the two imported accounts
 //       just upgraded are brought back with their new keys and are not named as not brought back; the two that were
 //       not upgraded are; honest: the old words' account comes back with its old key, and a record whose note of what
-//       makes its key cannot be written is sent all the same.
+//       makes its key cannot be written is sent all the same; a record refused for its price, then the storage lost:
+//       the account's row names its own private key.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
 // lost) -> 2; vault.ts MUTATE_EARLIER_SEARCHED (the copy's search marks kept as they were) -> 5;
 // MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
@@ -42,7 +43,9 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { seal } from "../src/core/keystore.ts";
 import { PHRASE } from "./helpers/signrig.mjs";
-import { world, clickOf, bought, poor, away, shop } from "./helpers/upgradeworld.mjs";
+import { world, clickOf, onWorld, bought, poor, away, shop, H, K } from "./helpers/upgradeworld.mjs";
+import { whySentence } from "../src/popup/upgrade-view.ts";
+import { lineOf } from "../src/popup/sentences.ts";
 
 const { check, done } = checker("the new keys of an earlier wallet, its vault gone:");
 const PW = "pw-earlier-1", OWN = "0x" + "4c".repeat(32), own = fromPriv(OWN).addr.toLowerCase(), COLD = "0x" + "c0".repeat(20), SECRET = "ab".repeat(48);
@@ -189,6 +192,18 @@ try {
     const one = await b9.w.upgradeAccount(bought, await clickOf(b9.w, d9, [bought]));
     globalThis.fetch = async () => new Response("{}", { status: 404 });
     check(`(9) honest: with the forced copy refusing that write, the record is sent all the same (${one.ok ? "sent" : one.code}; ${b9.sent().length})`, one.ok === true && b9.sent().length === 1);
+    // A record made and refused for its price, then the storage lost: the account comes back with a new key only, which
+    // the network does not name; what the page says of it names the key that opens it.
+    const s9c = forced(), c9 = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(walletOn(memoryStore(), s9c)) });
+    const d9c = (await c9.w.upgradeWords()).digest; await c9.w.checkWords(d9c, await c9.w.showWords(PW, d9c));
+    c9.st.price = 900_000; const refused = await c9.w.upgradeAccount(bought, await clickOf(c9.w, d9c, [bought]));
+    // both indexers answer that they list no record for the address, so that "no key named" is known, not unread
+    const served9 = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { const u = new URL(String(url)); return u.pathname.startsWith("/explorer/api/key/") ? new Response(JSON.stringify({ ok: true, address: u.pathname.split("/").at(-1), tip_height: c9.st.tip, key_records_from: K, pq_height: H, key: null, records: [] }), { status: 200 }) : served9(url, init); };
+    const local9 = memoryStore(), back9 = onWorld(walletOn(local9, s9c), c9.st, local9); await back9.init(); await back9.restoreEarlier(PW);
+    const row = (await back9.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === bought), said9 = row ? whySentence(row, 0) : "";
+    globalThis.fetch = async () => new Response("{}", { status: 404 });
+    check(`(9) a record refused, then the storage lost: the account comes back with a new key the network does not name, and the page says to enter its own private key if its upgrade was not sent (${refused.code}; ${row?.why}; ${said9})`, refused.ok === false && c9.sent().length === 0 && row?.why === "unnamed" && said9 === lineOf("WHY_UNNAMED") && /own private key under Accounts/.test(said9));
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);
