@@ -2,13 +2,12 @@
 
 ## 0.4.1 (unreleased)
 
+- After "Bring it back", the page says an earlier wallet's words are back only when the wallet uses them. Where they had
+  been typed in and never confirmed, it said so while Recovery phrase held new words.
 - The approval window's 700 ms floor also follows a window that comes back by means other than the wallet's own raise:
   shown again after it was minimised or hidden, resized, or moved. Another extension, with no permission at all, could
   minimise, restore and place the window or shrink it until the recipient was out of view, with Approve live at once
   for a click aimed elsewhere. A window that nobody moves takes the user's click as before.
-- The floor also follows a window that gets the focus back after losing it: a site could cover the approval window with
-  a popup of its own and close it between the two clicks of a double click. A user who comes back by clicking Approve
-  itself clicks twice.
 - The end of the upgrade's run shows the red line for a fee above 1 CSD before "Continue with this fee", as Send, Merge
   coins and the approval window do. The notice of a changed fee is amber in the popup too. Settings says to lock the
   wallet when you leave the computer.

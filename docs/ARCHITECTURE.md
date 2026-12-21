@@ -235,7 +235,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   its list stays off this one while its words are searched again ((10)); a copy that held none of the earlier wallet's own words (`ownWords` false: only words
   of an upgrade never entered back, or none; a wallet of a private key, or one carried from 0.3.7) gets the line that
   says so
-  (test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  (test/onboarding-chrome.test.mjs (5)); words typed in and never confirmed are its own but not the words the wallet is made
+  of (`wordsOwn` false), and the page then says the words are new (test/earlier-again-chrome.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
