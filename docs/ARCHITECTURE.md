@@ -189,7 +189,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `vault.ts`: the `AccountVault` class (with `upgradewords.ts`, the words of an upgrade, and `foundaccounts.ts`, the
   accounts of words from elsewhere, changes it runs in its turns through `VaultTurns`): the vault's lifecycle, the accounts and their changes, the
   `chrome.storage.session` key rehydrate (fail-closed), the brute-force auth guard (5 failures, then exponential
-  lockout), the idle lock's clock, the two reveals. It knows nothing of payments, names or servers; what the wallet does
+  lockout; counted in memory in a shell without a session store), the idle lock's clock, the two reveals. It knows nothing of payments, names or servers; what the wallet does
   around it (parked history and claims, the rules' gate, the header source) stands in its `VaultIo`. What is open is one
   value (`Open`), replaced whole: every change of the accounts, an unlock and a new vault run one after another
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write

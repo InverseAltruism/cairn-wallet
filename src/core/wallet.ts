@@ -148,8 +148,9 @@ const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((
 
 /** The stores a shell hands the Wallet. `local`: the vault, the accounts, the settings and the history. `session`:
  *  memory that outlives a restart of the shell's worker, through which an unlocked wallet stays unlocked; null or absent,
- *  none. `strict`: the store whose writes are on the disk when they return, for the second copy of the new keys
- *  (keycopies.ts); null, none; absent, `strictStore()` over the shell's IndexedDB (vault.ts). */
+ *  none (the password's lockout is then counted in memory, vault.ts). `strict`: the store whose writes are on the disk
+ *  when they return, for the second copy of the new keys (keycopies.ts); null, none; absent, `strictStore()` over the
+ *  shell's IndexedDB (vault.ts). */
 export interface WalletStores { local: Store; session?: Store | null; strict?: ForcedStore | null }
 
 export class Wallet {
