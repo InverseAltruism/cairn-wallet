@@ -33,6 +33,7 @@ import { NetError } from "../src/core/net.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("a coin's source transaction from another host, the last resort:");
 const realNow = Date.now.bind(Date);
@@ -99,7 +100,8 @@ const isTx = (e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u);
 const txReads = (host, c) => log.filter((e) => e.host === host && isTx(e) && (!c || e.u.toLowerCase().endsWith(id(c)))).length;
 const txOrder = (c) => log.filter((e) => isTx(e) && e.u.toLowerCase().endsWith(id(c))).map((e) => e.host).join(" ");
 const listReads = (host) => log.filter((e) => e.host === host && e.u.includes("/utxos/")).length;
-const reads = () => log.filter((e) => !e.u.endsWith("/tx/submit")).map((e) => `${e.host} ${e.u.includes("/utxos-all/") ? "mined" : e.u.includes("/utxos/") ? "list" : isTx(e) ? "tx" : e.u.split("/").pop()}`).join(", ");
+// The other hosts' tip reads are left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const reads = () => log.filter((e) => !e.u.endsWith("/tx/submit") && !(e.host !== "A1" && e.u.endsWith("/tip"))).map((e) => `${e.host} ${e.u.includes("/utxos-all/") ? "mined" : e.u.includes("/utxos/") ? "list" : isTx(e) ? "tx" : e.u.split("/").pop()}`).join(", ");
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 const hex = (b) => "0x" + b.map((x) => x.toString(16).padStart(2, "0")).join("");
 const sentTx = () => (submits()[0] ? JSON.parse(submits()[0].body).tx : null);
@@ -109,7 +111,7 @@ const said = (r) => (r.ok ? "sent" : r.code);
 const pendingA1 = (free, opts = {}) => { const p = coin(); return { p, a1: nodeOf(free, { mined: [p, ...free], all: [p, ...free], ...opts }) }; };
 
 const w = new Wallet(memoryStore());
-const { addr } = await w.create("spend-source-pw");
+const { addr } = await w.importKey(generate().privkey, "spend-source-pw");
 try {
   // The base's own retry serves these: the same requests, in the same order, as before.
   {
@@ -357,7 +359,7 @@ try {
     route(nodeOf([c, d]), nodeOf([c, d]));
     const r = await w.send(RCPT, 1e8, 1e6);
     const m = await w.consolidate(1e6);
-    const a2 = log.filter((e) => e.host === "A2" && !e.u.endsWith("/tx/submit")).length;
+    const a2 = log.filter((e) => e.host === "A2" && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip")).length;   // a tip read: as reads() above
     check(`(6) every host healthy: the send ${said(r)} and the merge ${said(m)} read nothing at A2 but submits (${a2})`, r.ok === true && m.ok === true && a2 === 0);
   }
   {

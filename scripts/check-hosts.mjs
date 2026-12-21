@@ -61,3 +61,17 @@ export function hostCoverage(manifest, hosts, corsHosts = CORS_HOSTS, neverFetch
   }
   return missing;
 }
+
+/** The origin of `LOCAL_NODE`, read from its one line in the text of src/core/sources.ts. */
+export function localNodeOf(sourcesText) {
+  const m = [...String(sourcesText).matchAll(/^export const LOCAL_NODE = "(http:\/\/127\.0\.0\.1:\d+)";$/gm)];
+  if (m.length !== 1) throw new Error(`src/core/sources.ts: the LOCAL_NODE line occurs ${m.length} times, want 1`);
+  return m[0][1];
+}
+
+/** Why the manifest's loopback host permission is not exactly the Settings preset's origin `localNode`, or null. */
+export function loopbackMismatch(manifest, localNode) {
+  const loop = (manifest.host_permissions ?? []).filter((p) => /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(p));
+  const want = `${localNode}/*`;
+  return loop.length === 1 && loop[0] === want ? null : `host_permissions names ${loop.join(", ") || "no loopback origin"}; the Settings preset LOCAL_NODE (src/core/sources.ts) wants exactly ${want}`;
+}

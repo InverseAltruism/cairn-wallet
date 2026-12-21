@@ -28,6 +28,7 @@ import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("a pending spend the main host holds, against the second host's coin answer:");
 const realNow = Date.now.bind(Date);
@@ -78,14 +79,15 @@ const conflict = () => json(400, { ok: false, err: "mempool conflict: a differen
 const failed = () => json(503, {});
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 const minedReads = () => log.filter((e) => e.u.includes("/utxos-all/")).length;
-const secondReads = () => log.filter((e) => (e.which === "second" || e.which === "b") && !e.u.endsWith("/tx/submit")).length;
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const secondReads = () => log.filter((e) => (e.which === "second" || e.which === "b") && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip")).length;
 
 // A wallet holding `coins` that sent P1 (spending `spent`, answered by the main host only); afterwards the main host
 // holds P1: its available list leaves `spent` out, its mined set keeps it, and another spend of it is a conflict there.
 async function afterPending(coins, spent) {
   nextMinute();
   const w = new Wallet(memoryStore());
-  const { addr } = await w.create("pending-spend-pw");
+  const { addr } = await w.importKey(generate().privkey, "pending-spend-pw");
   route(host(coins), host(coins, coins, failed));
   const p1 = await w.send(RCPT1, spent.coin.value - 2e6, 1e6);
   const left = coins.filter((c) => c !== spent);
@@ -118,7 +120,7 @@ try {
   {
     nextMinute();
     const w = new Wallet(memoryStore());
-    await w.create("pending-spend-pw");
+    await w.importKey(generate().privkey, "pending-spend-pw");
     route(host([A]), host([A]));
     const gate = await w.balance(1e8 + 1e6);
     const r = await w.send(RCPT2, 1e8, 1e6);
@@ -161,7 +163,7 @@ try {
     const R = mkCoin(50e8, 2, { coinbase: true, confirmations: 40 }), waits = (h, n) => ({ ...h, waiting: n });
     nextMinute();
     const w = new Wallet(memoryStore());
-    await w.create("pending-spend-pw");
+    await w.importKey(generate().privkey, "pending-spend-pw");
     route(waits(host([], [R]), 50e8), host([A]));
     const gate = await w.balance(1e8 + 1e6);
     check(`(4) a waiting reward is no pending spend: the other host's coins lift the gate (${gate.confirmed}, via ${gate.via ?? "main"})`, gate.confirmed === 5e8 && gate.via === "backup");

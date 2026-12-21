@@ -68,7 +68,7 @@ check(`2. a click on Approve resolves nothing (${JSON.stringify(resolved)})`, re
 reject()._listeners.click(); await flush(); await sleep(20); await flush();
 check(`3. Reject answers the request it was shown with (${JSON.stringify(resolved)})`, resolved.length === 1 && resolved[0][0] === "h1" && resolved[0][1] === false);
 await tick(); await flush(); await sleep(800); await flush();
-check(`3. the honest request behind it is painted (${registry.get("ap-origin").textContent})`, registry.get("ap-origin").textContent === "https://honest.example" && /Send CSD/.test(registry.get("req").innerHTML));
+check(`3. the honest request behind it is painted (${registry.get("ap-origin").textContent})`, registry.get("ap-origin").textContent === "https://honest.example" && /<p class="ap-say">Send [^<]* to /.test(registry.get("req").innerHTML));
 check(`3. and arms as any request does (approve ${approve().disabled}, reject ${reject().disabled})`, approve().disabled === false && reject().disabled === false);
 approve()._listeners.click(); await flush(); await sleep(20); await flush();
 check(`3. Approve on the honest request approves it (${JSON.stringify(resolved)})`, resolved.length === 2 && resolved[1][0] === "g1" && resolved[1][1] === true);

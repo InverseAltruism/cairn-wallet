@@ -25,6 +25,7 @@
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -76,7 +77,7 @@ const st = mkStore();
 const coins = [mkCoin(31_00000000), mkCoin(17_00000000), mkCoin(11_00000000)];
 const submits = mkFetch(coins);
 const w = new Wallet(st.store);
-const { addr } = await w.create(PW);
+const { addr } = await w.importKey(generate().privkey, PW);
 
 // ── 1. park a history row AND a seal record, both with the fee already spent ───────────────────────────
 st.fail(["txHistory:", "sealedClaims:"]);
@@ -128,7 +129,7 @@ console.log("\nPAIRED HAPPY-PATH (reset discipline and clean writes are unchange
   const st2 = mkStore();
   mkFetch([mkCoin(29_00000000), mkCoin(13_00000000)]);
   const w2 = new Wallet(st2.store);
-  const a2 = (await w2.create("pw-reset-park-1234")).addr;
+  const a2 = (await w2.importKey(generate().privkey, "pw-reset-park-1234")).addr;
   st2.fail(["txHistory:", "sealedClaims:"]);
   await w2.send(RCPT, 3_00000000, 1_000_000);
   await w2.sealClaim({ claim: "parked before a reset" });
@@ -146,7 +147,7 @@ console.log("\nPAIRED HAPPY-PATH (reset discipline and clean writes are unchange
   const st3 = mkStore();
   const s3 = mkFetch([mkCoin(23_00000000), mkCoin(7_00000000)]);
   const w3 = new Wallet(st3.store);
-  const a3 = (await w3.create("pw-clean-park-1234")).addr;
+  const a3 = (await w3.importKey(generate().privkey, "pw-clean-park-1234")).addr;
   const r = await w3.send(RCPT, 4_00000000, 1_000_000);
   const sc = await w3.sealClaim({ claim: "a clean seal" });
   check(`(4) a normal send against working storage succeeds (${r?.error ?? "ok"})`, r?.ok === true);

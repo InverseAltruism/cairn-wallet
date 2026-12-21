@@ -7,7 +7,8 @@ name: release
 #
 # Permission split: everything that runs repository code (the install, the tests, the packager, the vendor
 # rebuild) runs in jobs that can only read; the one job that holds the attestation and release permissions
-# downloads the built, checksummed zips and runs no repository code at all (no checkout, no npm).
+# downloads the built, checksummed zips and runs no repository code at all (no checkout, no npm). The zips come
+# from a job of their own that runs no test and installs no browser.
 on:
   push:
     tags: ["v*"]
@@ -40,9 +41,9 @@ jobs:
           node-version: "26"
       - run: node scripts/update-spv-anchors.mjs --check --headers https://clarvis.cairn-substrate.com --rpc https://cairn-substrate.com/api/rpc
 
-  # Everything that runs repository code: install, typecheck, the full suite, the vendor gate and the
-  # deterministic packager. Read-only; the zips and their .sha256 files leave as one artifact.
-  build:
+  # The suite: install, typecheck, a downloaded playwright-core and Chromium, the full suite. Read-only. It writes
+  # nothing the release uses; the build job needs it to pass.
+  test:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -67,10 +68,30 @@ jobs:
           node -e 'const h="sha512-"+require("crypto").createHash("sha512").update(require("fs").readFileSync("pw.tgz")).digest("base64");if(h!==process.argv[1]){console.error("playwright-core integrity "+h);process.exit(1)}' "sha512-9bW6zvX/m0lEbgTKJ6YppOKx8H3VOPBMOCFh2irXFOT4BbHgrx5hPjwJYLT40Lu+4qtD36qKc/Hn56StUW57IA=="
           tar -xzf pw.tgz
           node package/cli.js install --with-deps chromium
+      # test/legacy-build.test.mjs builds the 0.3.7 leg from the v0.3.7 tag; the checkout is shallow and has no tags.
+      - run: git fetch --no-tags --depth=1 origin +refs/tags/v0.3.7:refs/tags/v0.3.7
       - run: npm test            # full gate: a broken/failed build never ships
         env:
           PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/package
           CAIRN_E2E_REQUIRED: "1"
+
+  # The artifact, on a fresh runner that ran neither the suite nor a downloaded browser: what can change the zips
+  # is Node, npm, the locked packages and the repository. Read-only; no npm cache restored, so nothing the test
+  # job saved is read here. The zips and their .sha256 files leave as one artifact.
+  build:
+    needs: [test]
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "26"
+      - run: npm ci --ignore-scripts
       # Vendor-freshness gate on the publish path: the SPV bundle and its .d.ts rebuilt from the installed, pinned
       # csd-sdk packages must be byte-identical to the committed files, so a hand-edited or stale bundle is not
       # packaged.
@@ -139,4 +160,4 @@ jobs:
               "gh attestation verify cairn-wallet-store.zip --repo ${{ github.repository }} --cert-identity https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}   # gh 2.49 or later" \
               '```' \
               '' \
-              'Reproducible: `npm ci && npm run package` rebuilds byte-identical zips.')"
+              'Reproducible: `npm ci --no-audit --ignore-scripts && npm run package` rebuilds byte-identical zips.')"

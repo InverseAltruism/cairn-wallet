@@ -158,13 +158,14 @@ console.log("(8) the replies content writes carry a code");
 }
 console.log("  ok");
 
-// (9) getCapabilities lists every method a page can use, and not the legacy signIn, which succeeds from no origin against the Cairn API (it
-// posts to an /auth/nonce the Cairn API no longer serves); window.cairn.signIn itself stays.
-console.log("(9) getCapabilities does not advertise signIn");
+// (9) getCapabilities lists every method a page can use; the legacy signIn is not on the provider. The sign-in with the
+// new key is announced as siwcNewKey: true beside siwc "1", which a page that checks for "1" still reads.
+console.log("(9) getCapabilities: the methods, siwc and siwcNewKey");
 {
   const caps = await cairn.getCapabilities();
   assert.ok(!caps.methods.includes("signIn") && caps.methods.includes("signInWithCsd") && caps.methods.length === 12, `(9) the advertised methods: ${caps.methods.join(",")}`);
-  assert.equal(typeof cairn.signIn, "function", "(9) paired: the method is still on the provider");
+  assert.equal(cairn.signIn, undefined, "(9) the legacy signIn is not on the provider");
+  assert.ok(caps.siwcNewKey === true && caps.siwc === "1", `(9) siwcNewKey true and siwc "1" (${JSON.stringify(caps)})`);
 }
 console.log("  ok");
 

@@ -2,11 +2,12 @@
 // path's codes and refusal reasons. A wording change edits one entry; this file holds it to the rule.
 // RED-FIRST: an entry over 160 characters, with three sentences, a forbidden word, an em dash, an unfilled part or a
 // tone outside the three levels fails (1); a submit code or RefusalReason without a key fails (2); a send's refusal
-// without a line fails (4); a signer refusal without its own line fails (8).
+// without a line fails (4); a signer refusal without its own line fails (8); a first-run line against the rule fails (11);
+// an approval window line against the rule fails (12).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, REVIEW, lineOf, entryLine, onboardLine, approveLine, reviewLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
-import { KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
+import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the wallet's sentences against the copy rule ===");
@@ -15,7 +16,7 @@ const sentences = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).lengt
 // A line with variable parts is checked as shown with the sheet's example values and with long ones.
 // A host over 59 characters takes [A20] past 160; how a long name is shown is the server field's to decide. The example
 // host is not the sheet's node.example.org, whose "node" is a word the rule keeps out of the wallet's own text.
-const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027", height: "180,000", fee: "0.25 CSD", least: "0.00000001 CSD", key: "0x1a2b...9f0e" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027", height: "4,294,967,295", fee: "100 CSD", least: "0.0011 CSD", key: "0x1a2b...9f0e" }];
+const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027", height: "180,000", fee: "0.25 CSD", least: "0.00000001 CSD", key: "0x1a2b...9f0e", times: "9,900" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027", height: "4,294,967,295", fee: "100 CSD", least: "0.0011 CSD", key: "0x1a2b...9f0e", times: "1,000,000,000" }];
 // The owner's decided words, held to the rule except where named: [X19], the question on every save, decided
 // 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (a
 // draft for the owner, as the question it replaces was), have three sentences each, and the host is shown in full
@@ -45,7 +46,7 @@ for (const reason of REASONS) {
   check(`(2) SUBMIT_REJECTED ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_REJECTED", reason })})`, !!sentenceKeyOf({ code: "SUBMIT_REJECTED", reason }));
   check(`(2) SUBMIT_MAYBE_INFLIGHT with the main server's ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })})`, String(sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })).startsWith("MR_"));
 }
-for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
+for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "SITE_NOT_UPGRADED", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
 check("(2) the node's old-key refusal reads [KEY_OLD], not [R6], in a send and elsewhere", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }, "send") === "KEY_OLD" && sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }) === "KEY_OLD");
 check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
@@ -80,7 +81,7 @@ for (const code of HOSTILE) {
 }
 check("(6) a hostile reason takes the default too", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: throwing }) === "R6" && sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason: "toString" }) === "MR_OTHER");
 // paired: every real code still gets its line, and its code under Details
-const REAL = { SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10", VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11", SEAL_UNKNOWN: "Q4" };
+const REAL = { SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", SITE_NOT_UPGRADED: "SIGNIN_NOT_UPGRADED", VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11", SEAL_UNKNOWN: "Q4" };
 for (const [code, key] of Object.entries(REAL)) check(`(6) honest: ${code} reads ${key}, with the code under Details`, sentenceKeyOf({ ok: false, code }) === key && sentenceKeyOf({ ok: false, code }, "send") === key && sentenceOf(key, code).details.endsWith(`(${code})`));
 for (const [code, key] of Object.entries({ INSUFFICIENT: "S4", TOO_MANY_INPUTS: "S8", ZERO_ADDR_REFUSED: "S2" })) check(`(6) honest: a send's ${code} reads ${key}`, sentenceKeyOf({ ok: false, code }, "send") === key);
 // (7) A line that stays on screen for the life of a release names no age: [A18] shows for every name registered after
@@ -91,7 +92,7 @@ check(`(7) [A18] names no age: "${SENTENCES.A18.text}"`, SENTENCES.A18.text === 
 // sends, a page's send in the approval window), a fill, and any other (a merge, a post, a seal, a name action, a page's
 // proposal or attest), each said once; the height's VERIFY_UNAVAILABLE ([SIGN_HEIGHT], by its reason) apart from the
 // coin reads' ([S9], and a fill's engine text, unchanged).
-const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["KEY_NOT_FOUND with no phrase", { ok: false, sighashMatch: false, ...NO_PHRASE }, "SIGN_KEY_NO_PHRASE"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"]];
+const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["KEY_NOT_FOUND with no phrase", { ok: false, sighashMatch: false, ...NO_PHRASE }, "SIGN_KEY_NO_PHRASE"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"], ["a new key not read", { ok: false, sighashMatch: false, ...KEY_UNREAD }, "SIGN_KEY_STATE"], ["a new key the network names none for", { ok: false, sighashMatch: false, ...KEY_NOT_NAMED }, "SIGN_KEY_NOT_NAMED"]];
 for (const [name, r, key] of SIGNER) for (const flow of ["send", "fill", "other"]) {
   const o = refusedCopy(r, "transaction", flow);
   check(`(8) ${name} in ${flow === "other" ? "another flow" : `a ${flow}`}: "${o.text}"`, o.key === key && o.text === SENTENCES[key].text && (o.text.match(/nothing was sent/gi) ?? []).length === 1 && !/Try again, or see Details/.test(o.text));
@@ -102,8 +103,72 @@ check("(8) the held height's caution says the payment may be refused, never that
 check("(8) the held height's caution is [SIGN_HELD] in every flow, amber", ["send", "fill", "other"].every((f) => sentenceKeyOf({ ok: false, code: "HEIGHT_UNCONFIRMED" }, f) === "SIGN_HELD") && SENTENCES.SIGN_HELD.tone === "amber");
 check("(8) Max refused for the height: the height's own line", maxRefusedText({ ok: false, ...HEIGHT_UNKNOWN }) === SENTENCES.SIGN_HEIGHT.text);
 check("(8) honest: Max refused for anything else keeps its engine words", maxRefusedText({ ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins" }) === "Max is not available: couldn't fetch your coins");
-check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
+check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
 // paired: the coin reads' VERIFY_UNAVAILABLE keeps [S9] outside a fill and the engine's text in one
 const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment" };
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);
+// (9) The upgrade's lines (UPGRADE) under the same rule, filled with short and long parts; no line says "add keys", and
+// the design's own sentences stand as it words them.
+const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main", start: 1, end: 20 },
+  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40), start: 9981, end: 10000 }];
+for (const k of Object.keys(UPGRADE)) {
+  const bad = [];
+  for (const v of UP_EXAMPLES) {
+    const t = lineOf(k, v);
+    if (t.length > 160) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}]/.test(t) || /\?(?!$)/.test(t.replace(/\? (?=[A-Z])/g, ". "))) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+    if (/\badd(ing)? (new )?keys?\b/i.test(t)) bad.push('says "add keys"');
+  }
+  check(`(9) ${k}: ${UPGRADE[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody from Cairn will ever ask\" is gone for ENTRY.WHO_ASKS", !Object.values(UPGRADE).some((t) => /nobody from cairn/i.test(t)) && !Object.keys(UPGRADE).some((k) => k.startsWith("CHOOSE_")) && UPGRADE.OWN_LINE === "These are already your wallet's words."
+  && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
+  && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
+  && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
+  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them." && !/Confirmed/.test(UPGRADE.STATE_UNTIL));
+check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
+// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), (11) those of the first run, the
+// restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), and (13) the popup's own reviews' lead sentences
+// (REVIEW: Merge coins, popup-coins.ts), under the same rule, filled with short and long parts.
+const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f", start: 9981, end: 10000 };
+for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]], ["13", REVIEW, reviewLine, [{ n: 2 }, { n: 512 }]]]) for (const k of Object.keys(table)) {
+  const bad = [];
+  for (const v of parts) {
+    const t = fill(k, v);
+    if (t.length > 160) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}]/.test(t) || /\?(?!$)/.test(t.replace(/\? (?=[A-Z])/g, ". "))) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+    if (/\badd(ing)? (new )?keys?\b/i.test(t)) bad.push('says "add keys"');
+  }
+  check(`(${n}) ${k}: ${table[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(10) who asks for words, in place of \"Nobody from Cairn will ever ask\": the wallet alone, on a page it opened", ENTRY.WHO_ASKS === "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.");
+// (12) The approval window's lead sentences and its Details button (APPROVE, clearsign.ts sayOf), filled with short
+// parts and with the longest each part takes: a 253-character host, a 40-character label, a 32-character name, a
+// 12-character ticker, a u64 amount.
+const APPROVE_PARTS = [{ site: "dapp.example", account: "Main", amount: "1.5 CSD", to: "0x313131…3131", n: 3, name: "alice.csd", ticker: "CAIRN", give: "quay.csd", want: "5 CSD", score: 80 },
+  { site: "w".repeat(253), account: "a".repeat(40), amount: "184,467,440,737.09551615 CSD", to: "0x313131…3131", n: 500, name: "w".repeat(32) + ".csd", ticker: "CXWWWWWWWWWW", give: "CXWWWWWWWWWW tokens", want: "184,467,440,737.09551615 CSD", score: 4_294_967_295 }];
+// a host past 59 characters takes the sign-in line past 160; the user must see which site, so it is shown whole (as [X19])
+const WHOLE_HOST = new Set(["CONNECT", "SIGN_IN", "SIGN_IN_ANY"]);
+for (const k of Object.keys(APPROVE)) {
+  const bad = [];
+  for (const [i, v] of APPROVE_PARTS.entries()) {
+    const t = approveLine(k, v);
+    if (t.length > 160 && !(i === 1 && WHOLE_HOST.has(k))) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}?]/.test(t)) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+  }
+  check(`(12) ${k}: "${approveLine(k, APPROVE_PARTS[0])}"${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(12) a part the caller does not give reads ?, so an unfilled sentence is visible", approveLine("SEND", { amount: "1 CSD" }) === "Send 1 CSD to ?.");
 done("sentences-copy");

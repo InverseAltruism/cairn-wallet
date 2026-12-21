@@ -1,5 +1,5 @@
 // A minimal in-memory IndexedDB factory for Node tests of src/core/headerstore.ts: one version, object stores as Maps,
-// requests and transactions completing on a microtask, `get`, `getAllKeys` over a bound range, `put`, `delete` of a key
+// requests and transactions completing on a microtask, `get`, `getAllKeys` over a bound range or of every key, `put`, `clear`, `delete` of a key
 // or of a lower-bound range. Enough for headerstore's `openHeaderStore` and `write` to run as written; real IndexedDB
 // semantics (auto-commit, aborts, quotas) are the in-Chrome files' (test/headerstore-chrome.test.mjs). Taken from the
 // first read's driver of pull request 3a (reviews/wallet-pr3a1, q4-upgrade-merge.mjs).
@@ -15,8 +15,9 @@ export function fakeIdbFactory() {
   const inRange = (k, range) => typeof k === "number" && (range.type === "bound" ? k >= range.lower && k <= range.upper : range.lowerOpen ? k > range.lower : k >= range.lower);
   const store = (m) => ({
     get: (k) => req(m.has(k) ? structuredClone(m.get(k)) : undefined),
-    getAllKeys: (range) => req([...m.keys()].filter((k) => inRange(k, range)).sort((a, b) => a - b)),
+    getAllKeys: (range) => req(range === undefined ? [...m.keys()].sort() : [...m.keys()].filter((k) => inRange(k, range)).sort((a, b) => a - b)),
     put: (v, k) => { m.set(k, structuredClone(v)); return req(k); },
+    clear: () => { m.clear(); return req(undefined); },
     delete: (k) => { if (k && typeof k === "object") { for (const key of [...m.keys()]) if (inRange(key, k)) m.delete(key); } else m.delete(k); return req(undefined); },
   });
   const db = {

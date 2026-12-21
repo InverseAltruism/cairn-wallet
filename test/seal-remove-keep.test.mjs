@@ -12,6 +12,8 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+// Accounts with an old key by number, removed with no password: a wallet made by Create has new-form accounts only.
+const WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
 const { check, done } = checker("account removal keeps unrevealed sealed claims:");
 const PW = "correct horse battery staple";
@@ -34,7 +36,7 @@ const sealKey = (a) => "sealedClaims:" + a;
 // 1. An HD account with one revealed and one unrevealed claim: removal drops the revealed one and keeps the other.
 const store = memoryStore();
 const w = new Wallet(store);
-const a1 = (await w.create(PW)).addr;
+const a1 = (await w.restore(WORDS, PW)).addr;
 const a2 = (await w.addAccount()).addr;
 const a2key = await w.exportKey(PW);
 const kept = await w.sealClaim({ claim: "kept secret" });
@@ -70,7 +72,7 @@ const ps = memoryStore();
 let failSeals = false;
 const pstore = { ...ps, async set(k, v) { if (failSeals && k.startsWith("sealedClaims:")) throw new Error("quota"); return ps.set(k, v); } };
 const pw = new Wallet(pstore);
-const b1 = (await pw.create(PW)).addr;
+const b1 = (await pw.restore(WORDS, PW)).addr;
 const b2 = (await pw.addAccount()).addr;
 failSeals = true;
 const parked = await pw.sealClaim({ claim: "parked secret" });
@@ -87,7 +89,7 @@ check(`4. the parked record is in the kept list after removal (${pl.length})`, p
   const os = memoryStore(), order = [];
   const ostore = { ...os, async set(k, v) { order.push(k); return os.set(k, v); } };
   const ow = new Wallet(ostore);
-  const c1 = (await ow.create(PW)).addr;
+  const c1 = (await ow.restore(WORDS, PW)).addr;
   const c2 = (await ow.addAccount()).addr;
   await ow.sealClaim({ claim: "ordered" });
   await ow.switchAccount(c1);
@@ -113,7 +115,7 @@ check("5. honest path: after reset no sealed-claim list is left for any address"
   let failSeals = false;
   const fstore = { ...ps, async set(k, v) { if (failSeals && k.startsWith("sealedClaims:")) throw new Error("quota"); return ps.set(k, v); } };
   const fw = new Wallet(fstore);
-  const b1 = (await fw.create(PW)).addr;
+  const b1 = (await fw.restore(WORDS, PW)).addr;
   const b2 = (await fw.addAccount()).addr;
   await fstore.set("txHistory:" + b2, [{ txid: "0x" + "aa".repeat(32), ts: 1, type: "send" }]);
   failSeals = true;
@@ -135,7 +137,7 @@ check("5. honest path: after reset no sealed-claim list is left for any address"
 // the last-account floor (RED-FIRST: call removeAccountNow directly and both pass the floor, leaving no account).
 {
   const tw = new Wallet(memoryStore());
-  const c1 = (await tw.create(PW)).addr;
+  const c1 = (await tw.restore(WORDS, PW)).addr;
   const c2 = (await tw.addAccount()).addr;
   const [r1, r2] = await Promise.allSettled([tw.removeAccount(c2), tw.removeAccount(c1)]);
   const left = (await tw.status()).accounts.map((a) => a.addr);

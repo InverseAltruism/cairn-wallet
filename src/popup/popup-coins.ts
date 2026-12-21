@@ -1,11 +1,14 @@
 // The coin count in Settings and the Merge coins sheet.
-import { fmtCsd, fmtBalance } from "./clearsign.js";
+import { fmtCsd, fmtBalance, highFeeCheck } from "./clearsign.js";
+import { setWarn } from "./popup-sendflow.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
-import { $, busy, msg } from "./popup-dom.js";
+import { $, busy, msg, msgAction } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
 import { mergePendingNow, refreshBalance } from "./popup-balance.js";
 import { renderConnectedSites } from "./popup-settings.js";
-import { SEND_FEE } from "./popup-send.js";
+import { awayNote, sendFeeNow } from "./popup-send.js";
+import { curAddr } from "./popup-state.js";
+import { ASKED_BUTTON, reviewLine } from "./sentences.js";
 
 // ── coins / consolidate (popup-only; see node.consolidate for the trust posture) ─────────────
 // Settings shows a live coin count; "merge coins…" appears only when a merge would actually help
@@ -15,7 +18,7 @@ export async function renderCoinsInfo() {
   const info = $("coins-info") as HTMLElement, btn = $("btn-consolidate") as HTMLButtonElement;
   info.textContent = "…"; btn.hidden = true;
   try {
-    const p = await call("consolidatePreview", SEND_FEE);
+    const p = await call("consolidatePreview", sendFeeNow());
     if (!p?.ok) { info.textContent = "Coin count unavailable (node unreachable)."; return; }
     // A list the node cut (`truncated`) holds the largest coins only: the count is a floor.
     const n = (p.truncated ? "at least " : "") + p.coins;
@@ -29,6 +32,8 @@ export async function renderCoinsInfo() {
 // a panel reopen so a second concurrent merge can't be fired (the reopen re-enables the confirm button);
 // two concurrent merges are self-conflicting and harmless, but this keeps a single, clean flow.
 let consolidating = false;
+// The fee the sheet shows, which Confirm signs: the send's own fee can be raised meanwhile (popup-send.ts).
+let mergeFee = 0;
 // Shared opener: the settings button (toggle semantics) and the TOO_MANY_INPUTS "Merge coins now"
 // action (force-open) both land here. The preview arms Confirm for every legitimate case:
 // including while an EARLIER round is still confirming: back-to-back rounds select disjoint coins
@@ -36,7 +41,9 @@ let consolidating = false;
 // here would be a decline path on a designed flow. Only two things keep Confirm down: a merge
 // in flight in THIS popup (the double-fire latch) and a dust-only preview (out = 0 would just
 // burn the fee at the engine's INSUFFICIENT refusal).
-export async function openConsolidatePanel(force = false) {
+// `asked`: the fee every server asked for the merge just refused, which the user agreed to: the sheet shows it and Confirm
+// signs it (node.consolidate caps it as every fee).
+export async function openConsolidatePanel(force = false, asked = 0) {
   if (!openPanel("consolidate-form")) {
     if (!force) return;                                        // settings-button toggle: closing is a valid click
     ($("consolidate-form") as HTMLElement).hidden = false;     // action path: always end OPEN
@@ -44,13 +51,21 @@ export async function openConsolidatePanel(force = false) {
   const note = $("cs-note") as HTMLElement;
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
+  $("cs-say").textContent = "";
+  setWarn($("cs-warn") as HTMLElement, []);
   try {
-    const p = await call("consolidatePreview", SEND_FEE, true);   // a merge the user asked for (node.ts consolidatePreview)
+    mergeFee = Math.max(sendFeeNow(), asked);
+    const [p, away] = await Promise.all([call("consolidatePreview", mergeFee, true), awayNote(curAddr)]);   // a merge the user asked for (node.ts consolidatePreview)
+    // An account this wallet cannot spend: the line Send's Max shows, and Confirm stays down.
+    if (away) { note.textContent = away; return; } // MUTATE_MERGE_AWAY
     if (!p?.ok || p.coins < 2) { note.textContent = p?.ok ? "Nothing to merge: fewer than two spendable coins." : "Node unreachable: try again in a moment."; return; }
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";
-    $("cs-fee").textContent = fmtCsd(SEND_FEE);
+    $("cs-fee").textContent = fmtCsd(mergeFee);
+    const high = highFeeCheck(mergeFee);   // [FEE_HIGH] above Confirm, with the fee it shows
+    setWarn($("cs-warn") as HTMLElement, high ? [high] : []);
     $("cs-out").textContent = fmtBalance(p.out) + " CSD";
+    $("cs-say").textContent = reviewLine("MERGE", { n: p.merge });
     // Round plan: merging 512 coins into 1 retires 511 per pass, and intermediate outputs get
     // swept into a later pass once confirmed; so ceil((coins-1)/511) covers the whole plan.
     const rounds = Math.ceil((p.coins - 1) / 511);
@@ -70,7 +85,7 @@ $("btn-consolidate-confirm").addEventListener("click", async () => {
   btn.disabled = true; consolidating = true; // latch across the ~10s verify AND any panel reopen
   try {
     busy("Verifying and merging coins (this can take about 10 seconds)…");
-    const r = await call("consolidate", SEND_FEE);
+    const r = await call("consolidate", mergeFee); // MUTATE_MERGE_FEE
     if (r.ok) {
       // Sent, not merged: the merge line under the balance says when it is mined. The next round selects
       // DISJOINT coins (the node's available view excludes this round's inputs), so "run the next merge
@@ -84,7 +99,9 @@ $("btn-consolidate-confirm").addEventListener("click", async () => {
       // maybe-inflight is recorded maybe:true and duplicate means the merge IS pending, so the pending
       // line takes over and Confirm stays down; any other code is a clean refusal.
       const o = refusedCopy(r, "merge");
-      msg(o.text, o.cls);
+      // Refused for the servers' price, which they name: the merge reviewed again at that fee, as Send does.
+      if (o.key === "R4_ASKED" && Number.isSafeInteger(r.askedFee)) msgAction(o.text, ASKED_BUTTON, () => { void openConsolidatePanel(true, r.askedFee); }, "err", o.details); // MUTATE_MERGE_NO_ASKED
+      else msg(o.text, o.cls);
       if (o.maybe) { ($("consolidate-form") as HTMLElement).hidden = true; refreshBalance(); }
       else btn.disabled = false;
     }

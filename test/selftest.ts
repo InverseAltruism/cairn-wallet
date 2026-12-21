@@ -14,6 +14,11 @@ const selectInputs = (utxos: any[], need: number, exclude?: ReadonlySet<string>)
 import { mkCoin, txReply } from "./_coin.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex } from "@noble/hashes/utils";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+(globalThis as any).fetch = async () => new Response("{}", { status: 503 });
+// An account with an old key, which signs below H: a wallet made by Create has new-form accounts, which do not. The key
+// for one account (no search of words, so nothing asked of a server); the words where the test is about them.
+const OLD_KEY = "0x" + "4b".repeat(32), OLD_WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
 declare const process: { exit(code: number): void };
 let pass = 0, fail = 0;
@@ -73,8 +78,9 @@ async function main() {
 
   // 5) Wallet brain (memory store); lifecycle + locked-op guards
   const w = new Wallet(memoryStore());
-  const c1 = await w.create("pw1-secret");
-  check("wallet create → addr + unlocked", /^0x[0-9a-f]{40}$/.test(c1.addr) && (await w.status()).unlocked);
+  // A wallet whose account has an old key to export (a wallet made by Create has new-form accounts only).
+  const c1 = await w.importKey(OLD_KEY, "pw1-secret");
+  check("wallet import → addr + unlocked", /^0x[0-9a-f]{40}$/.test(c1.addr ?? "") && (await w.status()).unlocked);
   w.lock();
   check("lock → locked but vault persists", !(await w.status()).unlocked && (await w.status()).hasVault);
   let lockedThrew = false; try { await w.balance(); } catch { lockedThrew = true; }
@@ -232,7 +238,7 @@ async function main() {
   }; };
   const RCPT = "0x" + "11".repeat(20);
   try {
-    let w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    let w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true);
     await w.send(RCPT, 2e8, 1e6);
     await w.send(RCPT, 5e8, 1e6);
@@ -246,7 +252,7 @@ async function main() {
     // TWO history entries under their own local txids; the pre-B5c code preferred the echo, so a
     // constant echo deduped every send after the first out of existence (and this very test codified
     // that bug by asserting the collapse). REDS on pre-B5c code.
-    w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true, "0x" + "ff".repeat(32)); // hostile/buggy constant echo
     const sA = await w.send(RCPT, 1e8, 1e6); const sB = await w.send(RCPT, 2e8, 1e6);
     check("ok-path txid is the LOCAL txid, never the server echo", sA.ok === true && sA.txid !== "0x" + "ff".repeat(32) && /^0x[0-9a-f]{64}$/.test(String(sA.txid)));
@@ -255,7 +261,7 @@ async function main() {
     check("…each under its own local txid", sA.txid !== sB.txid && hDup.some((e: any) => e.txid === sA.txid) && hDup.some((e: any) => e.txid === sB.txid));
     // A byte-identical RESUBMIT (same coin, same amount, deterministic signature ⇒ same LOCAL txid)
     // still dedupes in place; the honest half of the old assertion, now keyed on the local txid.
-    w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true, "0x" + "ff".repeat(32));
     await w.send(RCPT, 1e8, 1e6); await w.send(RCPT, 1e8, 1e6);
     check("history idempotent on a byte-identical resubmit (same local txid)", (await w.history()).length === 1);
@@ -263,7 +269,7 @@ async function main() {
     // (submitverdict.ts classifyAnswer); a parsed 2xx body cannot inject it. A hostile proxy answering HTTP 200
     // {ok:false, maybeInflight:true} must classify as a DEFINITIVE rejection (no txid, no scary "may be in
     // flight" copy). REDS if classifyAnswer reads a body's maybeInflight.
-    w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = (async (url: any) => {
       const u = String(url);
       if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
@@ -275,7 +281,7 @@ async function main() {
     const sI = await w.send(RCPT, 1e8, 1e6);
     check("2xx body-supplied maybeInflight is STRIPPED (definitive rejection, no txid)", sI.ok === false && (sI as any).code === "SUBMIT_REJECTED" && sI.txid === undefined);
 
-    w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(false); // node rejects submit
     const fr = await w.send(RCPT, 1e8, 1e6);
     check("failed tx is NOT recorded", fr.ok === false && (await w.history()).length === 0);
@@ -285,7 +291,7 @@ async function main() {
     // 100-CSD pre-check. With a single 100-CSD verified coin, propCap = max(1 CSD, 10 CSD) = 10 CSD:
     // a 20-CSD fee clears the flat cap but must be refused here (a whale-coin dApp fee that the flat
     // cap alone would have passed). The refusal names the 10% bound, not the flat "safety cap".
-    w = new Wallet(memoryStore()); await w.create("super-secret-pw");
+    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true);
     const overProp = await w.send(RCPT, 1e7, 20e8);   // 20 CSD fee, 0.1 CSD send, 100 CSD coin
     check("send rejects a fee over 10% of the verified inputs (proportional cap)",
@@ -335,14 +341,13 @@ async function main() {
     const created = await w.create("pw-correct-horse");
     check("create returns a 24-word recovery phrase", created.mnemonic.split(" ").length === 24 && isValidMnemonic(created.mnemonic));
     check("status reports the wallet has a recovery phrase", (await w.status()).hasMnemonic === true);
-    const r = await w.addAccount();                       // HD index 1
-    const acctAddrs = (await w.status()).accounts.map((a: any) => a.addr);
+    // A made wallet's accounts come back by the restore's search (test/born-pq.test.mjs); an older wallet's by number here.
     let w2 = new Wallet(memoryStore());
-    const restored = await w2.restore(created.mnemonic, "different-pw");
-    check("restore reproduces account 0 from the phrase", restored.addr === created.addr);
-    await w2.addAccount();                                  // re-derive index 1
+    const restored = await w2.restore(OLD_WORDS, "different-pw");
+    check("restore reproduces account 0 from the phrase", restored.addr === deriveAccount(OLD_WORDS, 0).addr);
+    const r = await w2.addAccount();                        // HD index 1
     const restoredAddrs = (await w2.status()).accounts.map((a: any) => a.addr);
-    check("added accounts are recoverable from the phrase alone", restoredAddrs[1] === acctAddrs[1] && restoredAddrs[1] === r.addr);
+    check("added accounts are recoverable from the phrase alone", restoredAddrs[1] === deriveAccount(OLD_WORDS, 1).addr && restoredAddrs[1] === r.addr);
     check("exportMnemonic round-trips the phrase (password-gated)", (await w.exportMnemonic("pw-correct-horse")) === created.mnemonic);
     let threw = false; try { await w.exportMnemonic("wrong"); } catch { threw = true; }
     check("exportMnemonic rejects a wrong password", threw);
@@ -360,8 +365,8 @@ async function main() {
   {
     const store = memoryStore();
     const w = new Wallet(store);
-    const { mnemonic } = await w.create("pw-secret-x");
-    const priv = await w.exportKey("pw-secret-x");
+    // a wallet made by Create: its words, and its account's new key (the hex before "@address" of the line shown)
+    const made = await w.create("pw-secret-x"), mnemonic = made.mnemonic, priv = made.privkey.split("@")[0] ?? made.privkey;
     const mirror = JSON.stringify(await store.get("wallets"));
     const vault = JSON.stringify(await store.get("vault"));
     check("cleartext 'wallets' mirror contains NO mnemonic", !mirror.includes(mnemonic.split(" ")[0] ?? mnemonic) || !mirror.includes(mnemonic));
@@ -390,7 +395,7 @@ async function main() {
   }; };
   try {
     const sealStore = memoryStore();
-    const w = new Wallet(sealStore); const sealAddr = (await w.create("super-secret-pw")).addr;
+    const w = new Wallet(sealStore); const sealAddr = (await w.importKey(OLD_KEY, "super-secret-pw")).addr;
     (globalThis as any).fetch = sealStub();
     const r1 = await w.sealClaim({ claim: "ETH > $4000 by Friday" });
     const r2 = await w.sealClaim({ claim: "ETH > $4000 by Friday" }); // identical claim text
@@ -414,7 +419,7 @@ async function main() {
     // (h3) reset() must wipe ALL state, not just the key; otherwise a new wallet on
     // the same profile would surface the prior owner's history + sealed-claim preimages.
     const rs = memoryStore();
-    const rw = new Wallet(rs); const ra = (await rw.create("super-secret-pw")).addr;
+    const rw = new Wallet(rs); const ra = (await rw.importKey(OLD_KEY, "super-secret-pw")).addr;
     (globalThis as any).fetch = sealStub();
     await rw.send(RCPT, 1e8); await rw.sealClaim({ claim: "secret pre-reveal claim" });
     check("pre-reset: state stored under the account's namespace",

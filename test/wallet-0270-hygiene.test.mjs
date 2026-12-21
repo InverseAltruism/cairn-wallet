@@ -3,6 +3,7 @@
 // through the real module in approve-guards-dom.test.mjs and approve-repaint-dom.test.mjs.
 import { readFileSync } from "node:fs";
 import { scriptSource } from "../scripts/popup-ids.mjs";
+import { POPUP_READS } from "../src/popup-methods.ts";
 import { refuse } from "../src/core/refuse.ts";
 import { SPV_CHECKPOINTS } from "../src/core/namespv.ts";
 import { SPV_FLOOR } from "../src/core/spvanchors.ts";
@@ -22,7 +23,8 @@ const bg = src("src/background.ts");
 ok("await ready still sendResponse on init reject",
   /await ready/.test(bg) && /WALLET_UNAVAILABLE/.test(bg) && /failed to initialize/.test(bg));
 ok("openApprovalWindow is single-flight latched", /openingApproval/.test(bg) && /if \(openingApproval\) return openingApproval/.test(bg));
-ok("confirmName is popup-bridged and READ_ONLY", /case "confirmName"/.test(bg) && /"confirmName"/.test(bg));
+ok("confirmName is popup-bridged and READ_ONLY", /\bconfirmName: \(c: PopupContext, name/.test(src("src/popup-methods.ts"))
+  && POPUP_READS.has("confirmName") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg));
 
 const popup = scriptSource("popup.ts");
 ok("popup has no Wallet value import", !/import\s*\{[^}]*\bWallet\b/.test(popup));
@@ -30,8 +32,8 @@ ok("popup imports nothing from core/wallet.js as a value (a type-only import or 
 ok("popup has no side-effect import of core/wallet.js", !/^import\s*["']\.\.\/core\/wallet(\.js)?["']/m.test(popup));
 ok("popup explorer comes from explorer.ts", /from "\.\.\/core\/explorer\.js"/.test(popup));
 ok("popup dynamically imports devshim", /import\("\.\/devshim\.js"\)/.test(popup));
-ok("CSD Review parallelizes recipientChecks+balance",
-  /const \[b, checks\] = await Promise\.all\(\[call\("balance", amt \+ SEND_FEE\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\)\]\)/.test(popup));
+ok("CSD Review parallelizes recipientChecks+balance+the payment floor",
+  /const \[b, checks, floor\] = await Promise\.all\(\[call\("balance", amt \+ fee, \{ outputs: 1, fee \}\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\),\s*call\("paymentFloor"\)/.test(popup));
 
 const fillspv = src("src/core/fillspv.ts");
 ok("proveEventAt fan-out uses mapPool at SCAN_POOL", /await mapPool\(liveOthers, SCAN_POOL/.test(fillspv) && /await mapPool\(scanned, SCAN_POOL/.test(fillspv));
@@ -70,8 +72,8 @@ ok("the names floor is still 29960 (no checkpoint bump) and the release checkpoi
 const build = src("build.mjs");
 ok("popup entry is its own esbuild build with splitting:true",
   /entryPoints: \{ popup: "src\/popup\/popup\.ts" \}/.test(build) && /splitting: true/.test(build));
-ok("background+approve stay splitting:false",
-  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts" \}/.test(build)
+ok("background, approve and upgrade stay splitting:false",
+  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts", upgrade: "src\/popup\/upgrade\.ts" \}/.test(build)
   && /splitting: false/.test(build));
 
 const codes = src("WALLET-ERROR-CODES.md");
@@ -89,7 +91,8 @@ ok("wallet.ts re-exports explorer (selftest/clearsign keep working)",
 const shim = src("src/popup/devshim.ts");
 ok("devshim throws when chrome.runtime.sendMessage exists",
   /chromeRef\?\.runtime\?\.sendMessage/.test(shim) && /must not load in the extension/.test(shim));
-ok("devshim forwards removeAccount password (args[1])", /removeAccount\(args\[0\], args\[1\]\)/.test(shim));
-ok("devshim forwards send expectSigner (args[3]) and the name for the history row (args[4])", /w\.send\(args\[0\], args\[1\], args\[2\], args\[3\], args\[4\]\)/.test(shim));
+// What the shim forwards (the remove-account password, send's expectSigner and name) is the worker's table, whose routing
+// test/popup-methods.test.mjs (2) holds argument by argument.
+ok("devshim runs the worker's table (popup-methods.ts)", /import \{ runPopupMethod, type PopupContext \} from "\.\.\/popup-methods\.js"/.test(shim));
 
 done("wallet-0270-hygiene");

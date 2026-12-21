@@ -46,7 +46,7 @@ const args = [];
 installBridge({
   status: () => ({ hasVault: true, unlocked: true, addr: accounts[active].addr, accounts, active, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
   balance: () => ({ confirmed: 5e8, utxos: [reward], host: A1 }), rewardsWaiting: (...a) => { args.push(a); return answer(); },
-  pendingMerge: () => ({ pending: false, amount: 0, maybe: false, stuck: false }), switchAccount: (i) => { active = i; return { ok: true }; },
+  pendingMerge: () => ({ pending: false, amount: 0, maybe: false, stuck: false }), switchAccount: (to) => { active = accounts.findIndex((a) => a.addr === to); return { ok: true }; },
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
 });

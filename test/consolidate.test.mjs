@@ -18,6 +18,7 @@ import { scriptSource } from "../scripts/popup-ids.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 // the popup passes the host that answered its balance (popup-balance.ts): here the main host
 const MAIN_HOST = { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" };
 
@@ -60,7 +61,7 @@ function mkStub({ coins, served, overrides = {}, submit, txDelayMs = 0 }) {
   };
   return { fetch: wrapped, stats };
 }
-const mkWallet = async () => { const w = new Wallet(memoryStore()); const { addr } = await w.create("super-secret-pw"); return { w, addr }; };
+const mkWallet = async () => { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, "super-secret-pw"); return { w, addr }; };
 
 const origFetch = globalThis.fetch;
 try {
@@ -271,8 +272,8 @@ try {
     const popup = scriptSource("popup.ts");
     // both sends run the one Confirm engine (popup-sendflow runConfirm), whose ok:false branch is sendRefused
     const engine = /export async function runConfirm[\s\S]*?\n}/.exec(popup)?.[0] ?? "";
-    check("CSD send ok:false routes through sendRefused (real reason, not 'in flight')", popup.includes("runConfirm(CSD_FLOW,") && /else sendRefused\(f, r\)/.test(engine));
-    check("token send ok:false routes through sendRefused", popup.includes("runConfirm(TOKEN_FLOW,") && /else sendRefused\(f, r\)/.test(engine));
+    check("CSD send ok:false routes through sendRefused (real reason, not 'in flight')", popup.includes("runConfirm(CSD_FLOW,") && /else sendRefused\(f, r, asked, feeNow\)/.test(engine));
+    check("token send ok:false routes through sendRefused", popup.includes("runConfirm(TOKEN_FLOW,") && /else sendRefused\(f, r, asked, feeNow\)/.test(engine));
     check("no bare else sendDidntConfirm remains (in-flight copy reserved for catch/maybe-inflight)", !/else sendDidntConfirm\(/.test(popup));
     check("sendRefused reserves the in-flight copy for SUBMIT_MAYBE_INFLIGHT", /SUBMIT_MAYBE_INFLIGHT/.test(popup));
   }
@@ -284,7 +285,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    const { addr } = await w.create("super-secret-pw");
+    const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("merge recorded (setup)", r.ok === true && typeof r.txid === "string");
     // in the mempool: the merge output txid is NOT in the utxo set → pending, full amount
@@ -318,7 +319,7 @@ try {
     });
     globalThis.fetch = fetch;
     const w = new Wallet(memoryStore());
-    await w.create("super-secret-pw");
+    await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("gateway-5xx merge → SUBMIT_MAYBE_INFLIGHT with a local txid", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && /^0x[0-9a-f]{64}$/.test(String(r.txid)));
     const h = await w.history();
@@ -336,7 +337,7 @@ try {
     });
     globalThis.fetch = fetch;
     const w = new Wallet(memoryStore());
-    await w.create("super-secret-pw");
+    await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("duplicate answer → SUBMIT_DUPLICATE (own code, additive)", r.ok === false && r.code === "SUBMIT_DUPLICATE");
     check("duplicate copy hedges (this tx OR one spending the same coins)", /already pending/.test(String(r.error)) && /same coins/.test(String(r.error)));
@@ -350,8 +351,8 @@ try {
     const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
     const dappLine = bg.split("\n").find((l) => l.includes("const DAPP_METHODS"));
     check("pendingMerge is NOT a dApp method", !!dappLine && !dappLine.includes("pendingMerge"));
-    const roLine = bg.split("\n").find((l) => l.includes("const READ_ONLY_METHODS"));
-    check("pendingMerge is a READ-ONLY popup method (must not reset the idle lock)", !!roLine && roLine.includes("pendingMerge"));
+    const { POPUP_READS } = await import("../src/popup-methods.ts");
+    check("pendingMerge is a READ-ONLY popup method (must not reset the idle lock)", POPUP_READS.has("pendingMerge") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg));
     const popup = scriptSource("popup.ts");
     check("TOO_MANY_INPUTS refusal offers the inline merge action", popup.includes('"Merge coins now"'));
     const { refusedCopy } = await import("../src/popup/popup-outcome.ts");
@@ -380,7 +381,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    const { addr } = await w.create("super-secret-pw");
+    const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     // manufacture an unconfirmed MAYBE merge entry whose output IS one of the coins the send will
     // spend (maybe:true so the latch's flag-resolution is pinned too)
     const mergedTxid = String(coins[2].coin.txid).toLowerCase(); // 53 CSD, selected largest-first
@@ -409,7 +410,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    const { addr: addrA } = await w.create("super-secret-pw");
+    const { addr: addrA } = await w.importKey(generate().privkey, "super-secret-pw");
     const { addr: addrB } = await w.addAccount("second");
     await w.switchAccount(addrA);
     const p = w.send("0x" + "33".repeat(20), 60e8, FEE); // signs as A; submit now parked on the gate
@@ -439,7 +440,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    const { addr } = await w.create("super-secret-pw");
+    const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const to = "0x" + "44".repeat(20);
     const r1 = await w.send(to, 70e8, FEE);
     check("gateway 5xx send classifies SUBMIT_MAYBE_INFLIGHT with a local txid", r1.ok === false && r1.code === "SUBMIT_MAYBE_INFLIGHT" && /^0x[0-9a-f]{64}$/.test(String(r1.txid)));
@@ -473,7 +474,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    const { addr } = await w.create("super-secret-pw");
+    const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const to = "0x" + "55".repeat(20);
     const r1 = await w.send(to, 80e8, FEE);
     mode = "dup";
@@ -484,7 +485,7 @@ try {
     // a dup with NO prior entry must not invent one
     const store2 = memoryStore();
     const w2 = new Wallet(store2);
-    const { addr: addr2 } = await w2.create("super-secret-pw");
+    const { addr: addr2 } = await w2.importKey(generate().privkey, "super-secret-pw");
     const r3 = await w2.send(to, 80e8, FEE); // straight to dup (mode stays "dup")
     const hist2 = (await store2.get("txHistory:" + addr2)) || [];
     check("a dup with no prior maybe entry inserts NOTHING", r3.code === "SUBMIT_DUPLICATE" && hist2.length === 0);
@@ -499,7 +500,7 @@ try {
     globalThis.fetch = fetch;
     const store = memoryStore();
     const w = new Wallet(store);
-    await w.create("super-secret-pw");
+    await w.importKey(generate().privkey, "super-secret-pw");
     const rp = await w.cairnPost({ domain: "csd:apps", title: "t", body: "b", fee: 25_000_000 });
     check("maybe-inflight post classifies SUBMIT_MAYBE_INFLIGHT", rp.code === "SUBMIT_MAYBE_INFLIGHT");
     const pend = (await store.get("pendingContent")) || [];
@@ -524,7 +525,7 @@ try {
     const w = new Wallet(store);
     let fetches = 0;
     globalThis.fetch = async () => { fetches++; return { ok: false, status: 500, json: async () => ({}) }; };
-    const { addr } = await w.create("super-secret-pw");
+    const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const sendTxid = "0x" + "cd".repeat(32);
     await store.set("txHistory:" + addr, [{ txid: sendTxid, ts: Date.now(), type: "send", to: "0x" + "66".repeat(20), amount: 5e8, fee: FEE, maybe: true }]);
     // no utxo set supplied + no consolidate candidates → early return, NO network, flag intact
@@ -548,7 +549,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins, submit });
     globalThis.fetch = fetch;
     const w = new Wallet(memoryStore());
-    await w.create("super-secret-pw");
+    await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send("0x" + "77".repeat(20), 90e8, FEE);
     check("unparseable 2xx submit answer classifies SUBMIT_MAYBE_INFLIGHT (server processed it)", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && !!r.txid);
     const netSrc = readFileSync(new URL("../src/core/net.ts", import.meta.url), "utf8");

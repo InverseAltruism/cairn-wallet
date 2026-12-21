@@ -17,6 +17,12 @@
       <svg class="hero-mark" viewBox="300 330 590 530" aria-hidden="true"><use href="ui/mark.svg#mark"/></svg>
       <h1 class="view-title">Cairn Wallet</h1>
       <p class="lead">Create a non-custodial CSD wallet. A 24-word recovery phrase is generated on this device and encrypted under your password. It is never uploaded.</p>
+      <!-- the new keys of an earlier wallet whose vault is gone, still in this browser (popup-onboarding.ts) -->
+      <div id="earlier" class="stack" hidden>
+        <p id="earlier-line" class="infobox"></p>
+        <input id="earlier-pw" type="password" autocomplete="current-password" />
+        <button id="btn-earlier"></button>
+      </div>
       <div class="stack">
         <input id="setup-pw" type="password" placeholder="Choose a password" autocomplete="new-password" />
         <div id="setup-pw-hint" class="pw-hint"></div>
@@ -26,19 +32,40 @@
         <details class="alt-path">
           <summary>Restore from a recovery phrase<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
           <div class="alt-body">
+            <p id="restore-who" class="infobox"></p>
             <textarea id="restore-phrase" rows="3" placeholder="Enter your recovery phrase (12 or 24 words)"></textarea>
             <input id="restore-pw" type="password" placeholder="Password to encrypt it" autocomplete="new-password" />
             <button id="btn-restore">Restore wallet</button>
           </div>
         </details>
         <details class="alt-path">
-          <summary>Import a single private key<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
+          <summary><span id="import-summary"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
           <div class="alt-body">
-            <input id="import-key" type="password" placeholder="Private key (0x…64 hex)" />
+            <input id="import-key" type="password" autocomplete="off" />
+            <p id="import-hint" class="pw-hint"></p>
+            <input id="import-addr" hidden autocomplete="off" spellcheck="false" placeholder="0x" />
             <input id="import-pw" type="password" placeholder="Password to encrypt it" autocomplete="new-password" />
             <button id="btn-import">Import key</button>
+            <button id="btn-import-anyway" hidden></button>
+            <p id="import-line" class="pw-hint" role="status"></p>
           </div>
         </details>
+      </div>
+      <!-- after a restore: the search for the accounts of the words, and what an earlier wallet brought back (popup-onboarding.ts) -->
+      <div id="found" class="stack" hidden>
+        <h1 id="found-title" class="view-title"></h1>
+        <div id="found-back" class="stack"></div>
+        <p id="found-line" class="lead" role="status"></p>
+        <button id="btn-found-further" type="button" hidden></button>
+        <div id="found-again" class="stack"></div>
+        <div id="found-unfinished" class="stack" hidden>
+          <p id="found-unfinished-line" class="lead"></p>
+          <button id="btn-found-again"></button>
+        </div>
+        <p id="found-not-from" class="pw-hint"></p>
+        <button id="btn-found-enter"></button>
+        <div id="found-enter" hidden></div>
+        <button id="btn-found-done" class="primary"></button>
       </div>
     </section>
 
@@ -47,21 +74,23 @@
       <p class="lead">Write down your recovery phrase. Anyone with it controls every account you create from it, and we can't recover it for you.</p>
       <div id="seed-words" class="seed-grid"></div>
       <button id="btn-copy-seed" class="mini">Copy phrase</button>
+      <p id="backup-who" class="infobox"></p>
       <div class="infobox">
         <div class="infohead">Recovery phrase: your primary backup</div>
-        These 24 words restore every account you create from them in Cairn Wallet, and in any CSD wallet that uses the same derivation path (<code>m/44'/7779'/0'/0/i</code>). This is your primary backup. A private key you import later is not in them: keep its own backup.
+        These 24 words restore every account you create from them in Cairn Wallet. This is your primary backup. A private key you import later is not in them: keep its own backup.
       </div>
 
       <div class="seclabel">This account's private key</div>
       <div id="backup-priv" class="secret shown"></div>
       <button id="btn-copy-priv" class="mini">Copy key</button>
       <div class="infobox">
-        <div class="infohead">Private key: portable, one account</div>
-        A plain CSD key for this account only. It's the <b>portable</b> backup: import it into the <code>csd</code> CLI (<code>csd wallet recover</code>) or any CSD wallet to use this account elsewhere. (The phrase above already covers it; this is for moving a single account.)
+        <div id="backup-key-head" class="infohead"></div>
+        <span id="backup-key-note"></span>
       </div>
+      <p id="backup-after" class="lead"></p>
 
       <div class="backup-cta">
-        <label class="ack"><input id="ack-backup" type="checkbox" /> I've saved my recovery phrase (and/or private key) somewhere safe</label>
+        <label class="ack"><input id="ack-backup" type="checkbox" /> <span id="ack-backup-text"></span></label>
         <button id="btn-backup-done" class="primary" disabled>Continue</button>
       </div>
     </section>
@@ -105,8 +134,23 @@
         <div id="silence" hidden><p id="silence-text"></p><div id="silence-actions" class="row"><button id="silence-add" class="mini"></button><a id="silence-help" class="mini" href="help-server.html" target="_blank" rel="noopener noreferrer"></a></div></div>
         <!-- [M16]: a Cairn server's block header differs from the chain the wallet holds (popup-balance.ts paintHostsNote) -->
         <div id="hosts-note" class="callout caution hosts-note" role="status" hidden></div>
+        <!-- a copy of what the wallet keeps about its new keys not read (status keysProblem; popup-elsewhere.ts) -->
+        <div id="keys-problem" class="callout" role="status" hidden></div>
         <!-- accounts given a new key this wallet cannot make, the open one or another (popup-elsewhere.ts) -->
         <div id="key-elsewhere" class="callout" role="status" hidden></div>
+        <!-- the words or the private key an account upgraded elsewhere was upgraded with, entered here (popup-elsewhere.ts) -->
+        <div id="elsewhere-enter-box" hidden><button id="elsewhere-enter-open" class="mini" type="button"></button><div id="elsewhere-enter-field" hidden></div></div>
+        <!-- one server alone names another key for the open account (popup-elsewhere.ts) -->
+        <div id="key-claimed" class="callout" role="status" hidden></div>
+        <!-- a search for the accounts of the wallet's words that could not check everything (popup-elsewhere.ts) -->
+        <div id="search-unfinished" class="callout caution" role="status" hidden><span id="search-unfinished-text"></span> <button id="search-unfinished-again" class="mini" type="button"></button></div>
+        <!-- the upgrade, once an account can pay for it, in a tab of its own that no site opens (popup-upgrade.ts) -->
+        <div id="upgrade-card" class="up-card" hidden>
+          <div class="up-card-in">
+            <p class="up-card-text"><svg class="i" aria-hidden="true"><use href="icons.svg#i-key-round"/></svg><span id="upgrade-card-text"></span></p>
+            <div class="up-card-row"><a id="upgrade-go" class="btn-link primary" href="upgrade.html" target="_blank" rel="noopener noreferrer"></a><button id="upgrade-later" class="text" type="button"></button></div>
+          </div>
+        </div>
       </div>
 
       <div class="actions">
@@ -128,8 +172,6 @@
       <!-- Pending dApp approvals stay outside the #home/#layer swap and above an open sheet: a hostile request must
            come into view even while a form is open. -->
       <div id="pending" class="req-card" hidden></div>
-      <!-- A payment not mined before the upgrade, offered to be signed again (popup-again.ts). -->
-      <div id="again" class="req-card" hidden></div>
 
       <nav id="tabs" class="tabs" role="tablist" aria-label="Wallet lists">
         <button id="nav-home" class="tab active" role="tab" aria-selected="true" aria-controls="home">Assets</button>
@@ -166,10 +208,22 @@
         <div class="panel-head"><span class="panel-title" id="accts-panel-title">Accounts</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
         <div id="accts-list" class="history"></div>
         <button id="btn-add-acct"><svg class="i" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>New account</button>
+        <!-- the search for the accounts of the wallet's words, and how it stands (popup-accounts.ts) -->
+        <button id="btn-find-accts" type="button" hidden></button>
+        <p id="find-accts-line" class="note" role="status" hidden></p>
+        <button id="btn-find-further" type="button" hidden></button>
+        <!-- an account of the words by its address alone (Wallet.addByAddress, popup-accounts.ts) -->
+        <div id="find-addr" hidden>
+          <label id="find-addr-ask" for="find-addr-text"></label>
+          <input id="find-addr-text" autocomplete="off" spellcheck="false" placeholder="0x" />
+          <button id="find-addr-go" type="button"></button>
+          <p id="find-addr-line" class="note" role="status"></p>
+        </div>
         <div class="or">or import an existing key</div>
-        <input id="imp-acct-key" type="password" placeholder="Private key (0x…64 hex)" />
+        <!-- every form of a private key, or words (enterfield.ts), and the label of the account it adds -->
+        <div id="imp-acct-field"></div>
         <input id="imp-acct-label" placeholder="Label (optional)" maxlength="40" />
-        <button id="btn-imp-acct">Import account</button>
+        <p id="imp-acct-who" class="note"></p>
       </div>
 
       <div id="name-detail" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="name-detail-title" hidden>
@@ -216,6 +270,7 @@
         </div>
 
         <div id="send-confirm" hidden>
+          <p id="c-say" class="ap-say"></p>
           <div class="confirm-box">
             <div class="crow crow-amount"><b id="c-amt" class="bal"></b></div>
             <div class="crow" id="c-name-row" hidden><span class="label">Name</span><span id="c-name" class="dim"></span></div>
@@ -244,6 +299,7 @@
         </div>
 
         <div id="tsend-confirm" hidden>
+          <p id="tc-say" class="ap-say"></p>
           <div class="confirm-box">
             <div class="crow crow-amount"><b id="tc-amt" class="bal"></b></div>
             <div class="crow"><span class="label">Token</span><b id="tc-ticker" class="bal"></b></div>
@@ -261,12 +317,14 @@
 
       <div id="consolidate-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="consolidate-form-title" hidden>
         <div class="panel-head"><span class="panel-title" id="consolidate-form-title">Merge coins</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <p id="cs-say" class="ap-say"></p>
         <div class="confirm-box">
+          <div class="crow crow-amount"><span class="label">You receive back</span><b id="cs-out" class="bal"></b></div>
           <div class="crow"><span class="label">Coins to merge</span><b id="cs-merge" class="bal"></b></div>
           <div class="crow"><span class="label">Their value</span><b id="cs-total" class="bal"></b></div>
           <div class="crow"><span class="label">Fee</span><span id="cs-fee"></span></div>
-          <div class="crow crow-amount"><span class="label">You receive back</span><b id="cs-out" class="bal"></b></div>
           <div id="cs-note" class="note"></div>
+          <div id="cs-warn" class="warn" hidden></div>
         </div>
         <div class="row sheet-actions">
           <button id="btn-consolidate-back">Back</button>
@@ -276,6 +334,7 @@
 
       <div id="name-action-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="name-action-form-title" hidden>
         <div class="panel-head"><span class="panel-title" id="name-action-form-title">Confirm name action</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <p id="nc-say" class="ap-say"></p>
         <div class="confirm-box">
           <div class="crow crow-amount"><span class="label">Total</span><b id="nc-total" class="bal"></b></div>
           <div class="crow"><span class="label">Action</span><b id="nc-action"></b></div>
@@ -284,6 +343,7 @@
           <div class="crow dim" id="nc-fold" hidden></div>
           <div class="crow"><span class="label">Anchor fee</span><span id="nc-anchor"></span></div>
           <div class="crow"><span class="label">Balance after</span><span id="nc-after" class="dim"></span></div>
+          <div id="nc-warn" class="warn" hidden></div>
           <div id="nc-note" class="note"></div>
         </div>
         <div class="row sheet-actions">
@@ -309,12 +369,13 @@
         <label>Re-enter your password to reveal your private key<input id="reveal-pw" type="password" placeholder="Password" autocomplete="current-password" /></label>
         <button id="btn-reveal-go" class="primary">Reveal</button>
         <div id="reveal-out" class="secret" hidden></div>
+        <p id="reveal-note" class="note" hidden></p>
         <div id="reveal-actions" class="row" hidden>
           <button id="btn-reveal-show" class="mini">Show / hide</button>
           <button id="btn-reveal-copy" class="mini">Copy</button>
           <button id="btn-reveal-close" class="mini">Done</button>
         </div>
-        <div class="callout caution">Anyone with this key controls this account. Never share or paste it into a website. This key is portable: it restores this one account in the <code>csd</code> CLI or any CSD wallet. (Your recovery phrase backs up the accounts created from it. An imported key is not in it: keep its own backup.)</div>
+        <div class="callout caution">Anyone with this key controls this account. Never share or paste it into a website.</div>
       </div>
 
       <div id="phrase-panel" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="phrase-panel-title" hidden>
@@ -328,10 +389,17 @@
           <button id="btn-phrase-close" class="mini">Done</button>
         </div>
         <div class="callout caution">Anyone with this phrase controls every account created from it, and it restores them in Cairn Wallet or any CSD wallet on the same path. Imported keys are not in it. Never share it or type it into a website.</div>
+        <p id="phrase-who" class="note"></p>
       </div>
 
       <div id="settings" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="panel-head"><span class="panel-title" id="settings-title">Settings</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <!-- first: the upgrade's page and what opens the accounts, in a tab of its own (popup-upgrade.ts) -->
+        <div id="upgrade-settings" class="group" hidden>
+          <h2 class="group-title" id="upgrade-settings-title"></h2>
+          <a id="upgrade-settings-go" class="up-link" href="upgrade.html" target="_blank" rel="noopener noreferrer" hidden><span id="upgrade-settings-go-text"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
+          <a id="upgrade-settings-opens" class="up-link" href="upgrade.html#keep" target="_blank" rel="noopener noreferrer" hidden><span id="upgrade-settings-opens-text"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
+        </div>
         <div class="group">
           <h2 class="group-title">Appearance</h2>
           <div class="seg" role="radiogroup" aria-label="Theme">
@@ -339,6 +407,10 @@
             <button type="button" role="radio" aria-checked="false" data-theme-choice="light">Light</button>
             <button type="button" role="radio" aria-checked="false" data-theme-choice="dark">Dark</button>
           </div>
+        </div>
+        <div class="group">
+          <h2 class="group-title">Lock</h2>
+          <p class="note">Lock the wallet when you leave the computer. Someone technical at an unlocked wallet can read its keys.</p>
         </div>
         <div class="group">
           <h2 class="group-title">Network</h2>

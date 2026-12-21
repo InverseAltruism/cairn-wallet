@@ -8,7 +8,8 @@
 //   (3) by the rule: a record the rules refuse whatever it paid is folded without its fee, one that would apply is not.
 // Mutations (each red): `import { resolve } from "../vendor/cairnx-spv.js"` added to src/core/namespv.ts -> (1);
 // src/core/cairnx.ts and fillpreflight.ts put back to before folds.ts (verifyFillSpv after two comment lines) -> (1);
-// comments not stripped (MUTATE_GUARD_COMMENTS) -> (1); a door that drops its H (`at` returning {}) -> (2).
+// comments not stripped (MUTATE_GUARD_COMMENTS) -> (1); a door that drops its H (`at` returning {}) -> (2); spvbind.ts sourceH without the release's H for a
+// source that names none -> (2).
 // Run: npx tsx test/folds-one-door.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readdirSync, readFileSync } from "node:fs";
@@ -68,11 +69,14 @@ const built = offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "500
 const rec = parseRecord(built.uri, built.payloadHash);
 const offerEv = (height, fee) => ({ kind: "propose", id: ID("a"), proposer: SELLER, uri: built.uri, payloadHash: built.payloadHash, expiresEpoch: 9e9, height, pos: 1, paidTo: {}, depth: 10, ...(fee === undefined ? {} : { fee }) });
 const throwsFeeUnknown = (f) => { try { f(); return false; } catch (e) { return e instanceof FeeUnknownError; } };
-check(`resolveAt: from H an event without a fee is not decided; below H, with H null and on a source with no H (the release's, ${RELEASE_H}) it is taken`,
+check("resolveAt: from H an event without a fee is not decided; below H and with H null it is taken",
   throwsFeeUnknown(() => resolveAt({ pqHeight: H }, [offerEv(H)], H + 10))
   && !throwsFeeUnknown(() => resolveAt({ pqHeight: H + 1 }, [offerEv(H)], H + 10))
-  && !throwsFeeUnknown(() => resolveAt({ pqHeight: null }, [offerEv(H)], H + 10))
-  && (RELEASE_H !== null || !throwsFeeUnknown(() => resolveAt({}, [offerEv(H)], H + 10))));
+  && !throwsFeeUnknown(() => resolveAt({ pqHeight: null }, [offerEv(H)], H + 10)));
+// A source that names no H takes the release's: from it an event without a fee is not decided, below it it is taken.
+const noH = RELEASE_H === null ? null : { at: throwsFeeUnknown(() => resolveAt({}, [offerEv(RELEASE_H)], RELEASE_H + 10)), below: throwsFeeUnknown(() => resolveAt({}, [offerEv(RELEASE_H - 1)], RELEASE_H + 10)) };
+check(`resolveAt on a source with no H of its own: the release's H (${RELEASE_H}) holds, an event at it without a fee not decided (${noH?.at}), one below it taken (${noH && !noH.below})`,
+  RELEASE_H !== null ? noH.at === true && noH.below === false : !throwsFeeUnknown(() => resolveAt({}, [offerEv(H)], H + 10)));
 const proven = (fee) => ({ domain: DOMAIN, height: H, expiresEpoch: 9e9, seller: SELLER, ...(fee === undefined ? {} : { fee }) });
 const fromH = offerRefusalAt({ pqHeight: H }, rec, proven());
 check(`offerRefusalAt: from H an offer without its proven fee is refused (${fromH}), with its fee or below H it is not`,

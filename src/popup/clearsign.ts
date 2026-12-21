@@ -7,8 +7,9 @@ import { heightOf, lowestChainHeight } from "../core/chainbound.js";
 import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
+import { MAX_ASKED_FEE, USUAL_FEE } from "../core/txvalidate.js";
 import { opaqueOrigin } from "../core/origin.js";
-import { nameKeyOf, sentenceOf, viaText } from "./sentences.js";
+import { APPROVE, approveLine, nameKeyOf, sentenceKeyOf, sentenceOf, viaText, type ApproveLine, type SentenceKey } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
 // them straight from the bundle (same reviewed bytes the resolver replays; typed in cairnx-spv.d.ts)
 
@@ -200,6 +201,14 @@ export function feeValue(raw: number, fallback = 0): string {
   return `${fmtCsd(fee)}${warn}`;
 }
 
+/** [FEE_HIGH], the red line above the button where a fee past MAX_ASKED_FEE is agreed to (the send review, the merge
+ *  sheet, the approval window, the end of the upgrade's run); null for a fee within it. */
+export function highFeeCheck(fee: number): Check | null {
+  if (!Number.isSafeInteger(fee) || fee <= MAX_ASKED_FEE) return null; // MUTATE_NO_HIGH_FEE_LINE
+  const times = Math.floor(fee / USUAL_FEE).toLocaleString("en-US");
+  return { tier: "danger", html: escapeHtml(sentenceOf("FEE_HIGH", undefined, { fee: fmtCsd(fee), times }).text) };
+}
+
 // A propose's dApp-supplied `expiresEpoch` IS signed (csdtx.ts u64) but was never shown: a site could
 // commit a record that stays claimable for years past what the user expects. Render it humanized: an
 // epoch is EPOCH_LEN blocks (30, about 60 min), so 24 epochs are about 1 day. When the current epoch is known (approve.ts fills
@@ -277,11 +286,12 @@ export function cairnxTokenTickers(uri: unknown, payloadHash?: unknown): string[
   if (r.t === "offer" || r.t === "bid") return [...new Set([...side(r.give), ...side(r.want)])];
   return [];
 }
-// A decoded cairnx record in three parts, so the approval window can put what decides the signature above its buttons:
+// A decoded cairnx record in four parts, so the approval window can put what decides the signature above its buttons:
 // `title`; `main`, the record's subject and its money rows (amounts, recipients, the name acted on) with their
-// warnings; `notes`, the explanations and cosmetic fields, which describe() places after the cost and the outputs.
-type CairnxParts = { title: string; main: string; notes: string };
-const parts = (t: string, main: string, notes = ""): CairnxParts => ({ title: title(t), main, notes });
+// warnings; `notes`, the explanations and cosmetic fields, which describe() places after the cost and the outputs;
+// `tech`, the rows of ids and hashes, which describe() puts behind Details.
+type CairnxParts = { title: string; main: string; notes: string; tech: Row[] };
+const parts = (t: string, main: string, notes = "", tech: Row[] = []): CairnxParts => ({ title: title(t), main, notes, tech });
 export function cairnxParts(uri: unknown, payloadHash?: unknown, meta?: TokenDisplayMeta): CairnxParts | null {
   const r = decodeCairnxRecord(uri, payloadHash);
   if (!r) return null;
@@ -329,7 +339,7 @@ export function cairnxParts(uri: unknown, payloadHash?: unknown, meta?: TokenDis
     case "ncommit":
       // Step titles follow the site's flow (commit, reserve, finalize and pay), so the approval window and the page
       // agree about where the user is in the journey.
-      return parts(".csd registration, step 1 of 3 (commit)", rows([["Commit", `<code>${esc(r.commit)}</code>`]]), lede("A sealed, front-run-proof claim, revealed next."));
+      return parts(".csd registration, step 1 of 3 (commit)", "", lede("A sealed, front-run-proof claim, revealed next."), [["Commit", `<code>${esc(r.commit)}</code>`]]);
     case "name":
       return parts(r.salt !== undefined ? ".csd registration, step 2 of 3 (reserve, free)" : ".csd name claim", rows([nameRow]),
         (r.salt !== undefined ? lede(`<span class="dim">Reveals a prior commit.</span>`) : "")
@@ -376,19 +386,19 @@ export function cairnxParts(uri: unknown, payloadHash?: unknown, meta?: TokenDis
         funds + rows(keys.map((k) => [esc(k), `<code>${esc(String(pm[k]))}</code>`] as Row)));
     }
     case "tmeta":
-      return parts("CairnX token metadata (issuer only)", rows([["Token", `<b>${esc(r.ticker)}</b>`], ["Content", `<code>${esc(r.hash)}</code>`]]));
+      return parts("CairnX token metadata (issuer only)", rows([["Token", `<b>${esc(r.ticker)}</b>`]]), "", [["Content", `<code>${esc(r.hash)}</code>`]]);
     case "fclaim":
       // B5h: the v2.8 open-lane claim. Payment-free like the legacy claim; the hold rides the carrying propose's
       // expiry (the Expires row below the record).
-      return parts("Reserve an open offer", rows([["Offer", `<code>${esc(r.offer)}</code>`]]),
-        lede("v2.8 open-lane claim. This <b>moves no money</b>: it reserves the offer so only you can fill it while the hold lasts (the hold rides this proposal's expiry, shown below). You pay only when you complete the purchase."));
+      return parts("Reserve an open offer", "",
+        lede("v2.8 open-lane claim. This <b>moves no money</b>: it reserves the offer so only you can fill it while the hold lasts (the hold rides this proposal's expiry, under Details). You pay only when you complete the purchase."), [["Offer", `<code>${esc(r.offer)}</code>`]]);
     default:
       return null;
   }
 }
 export function cairnxDescribe(uri: unknown, payloadHash?: unknown, meta?: TokenDisplayMeta): string | null {
   const x = cairnxParts(uri, payloadHash, meta);
-  return x && x.title + x.main + x.notes;
+  return x && x.title + x.main + x.notes + rows(x.tech);
 }
 
 // The profile keys other applications act on, and what each does for them: an nprofile card names them in the new map
@@ -447,12 +457,141 @@ export function signedOutputs(r: any): { to: unknown; value: unknown }[] {
   if (r?.method === "propose") return proposeFields(p).outputs;
   return fillOf(r?.method, p)?.outputs ?? [];
 }
+// ── The lead sentence: what the request asks, in one plain line (sentences.ts APPROVE) ──────────────────────────────
+// Built only from the fields the wallet signs (signfields.ts, siwcparams.ts), the asking site's host and the signing
+// account (`r.account`, which approve.ts sets from the paint's status: { addr, label }); never from a page's free text.
+// An address is shortened as everywhere a menu names one; the rows below show it whole.
+const hostOfOrigin = (origin: unknown): string => { try { return new URL(String(origin)).host || String(origin ?? ""); } catch { return String(origin ?? ""); } };
+const sumOf = (outs: { value: unknown }[]): number => outs.reduce((a, o) => a + baseVal(o.value), 0);
+const shortTo = (to: unknown): string => (typeof to === "string" && to ? short(to) : "?");
+// A token figure in one scale, only for a token the wallet pins (its decimals are the release's, not served); else null
+// and the sentence names the ticker alone, since the Amount row shows both scales.
+function pinnedFigure(amount: unknown, ticker: unknown): string | null {
+  const { decimals, pinned } = displayDecimals(ticker, undefined);
+  return pinned && isTokenDecimals(decimals) ? `${formatUnits(amount, decimals)} ${String(ticker)}` : null;
+}
+function sideSay(s: any): string {
+  if (s && typeof s === "object" && "name" in s) return `${String(s.name)}.csd`;
+  if (s && typeof s === "object" && "value" in s) return fmtCsd(s.value);
+  return pinnedFigure(s?.amount, s?.ticker) ?? `${String(s?.ticker)} tokens`;
+}
+type Say = { key: ApproveLine; vars: Record<string, string> };
+/** A token transfer's sentence, here and in the popup's own token send review (popup-tokensend.ts). */
+export function transferSay(amount: unknown, ticker: unknown, to: unknown): Say {
+  const f = pinnedFigure(amount, ticker);
+  return f ? { key: "SEND", vars: { amount: f, to: shortTo(to) } } : { key: "TOKEN_SEND_UNSCALED", vars: { ticker: String(ticker), to: shortTo(to) } };
+}
+function proposeSay(r: any): Say {
+  const q = proposeFields(r.params);
+  const pay = q.outputs.length ? fmtCsd(sumOf(q.outputs)) : "";
+  const rec = String(q.domain) === CAIRNX_DOMAIN ? decodeCairnxRecord(q.uri, q.payloadHash) as any : null;
+  if (!rec) {
+    if (String(q.domain) === CAIRNX_DOMAIN) return pay ? { key: "POST_UNREAD_PAY", vars: { amount: pay } } : { key: "POST_UNREAD", vars: {} };
+    return pay ? { key: "POST_PAY", vars: { amount: pay } } : { key: "POST", vars: {} };
+  }
+  const name = `${String(rec.name)}.csd`;
+  switch (rec.t) {
+    case "transfer": return transferSay(rec.amount, rec.ticker, rec.to);
+    case "deploy": return { key: "DEPLOY", vars: { ticker: String(rec.ticker) } };
+    case "mint": { const f = rec.amount !== undefined ? pinnedFigure(rec.amount, rec.ticker) : null; return f ? { key: "MINT", vars: { amount: f } } : { key: "MINT_UNSCALED", vars: { ticker: String(rec.ticker) } }; }
+    case "offer": return { key: "OFFER", vars: { give: sideSay(rec.give), want: sideSay(rec.want) } };
+    case "bid": return { key: "BID", vars: { give: sideSay(rec.give), want: sideSay(rec.want) } };
+    case "ocancel": return rec.ticker !== undefined ? { key: "CANCEL_TICKER", vars: { ticker: String(rec.ticker) } } : rec.name !== undefined ? { key: "CANCEL_NAME", vars: { name } } : { key: "CANCEL_ALL", vars: {} };
+    case "ncommit": return { key: "NAME_COMMIT", vars: {} };
+    case "name": return { key: rec.salt !== undefined ? "NAME_RESERVE" : "NAME_CLAIM", vars: { name } };
+    case "nfinalize": return { key: "NAME_FINISH", vars: { name } };
+    case "nxfer": return { key: "NAME_GIVE", vars: { name, to: shortTo(rec.to) } };
+    case "nset":
+      if (isZeroAddr(rec.addr)) return { key: "NAME_UNPOINT", vars: { name } };
+      return String(rec.addr).toLowerCase() === String(r.account?.addr ?? "").toLowerCase() && !!r.account?.addr ? { key: "NAME_POINT_SELF", vars: { name } } : { key: "NAME_POINT", vars: { name, to: shortTo(rec.addr) } };
+    case "nrenew": return { key: "NAME_RENEW", vars: { name } };
+    case "nprofile": return { key: Object.keys(rec.p && typeof rec.p === "object" ? rec.p : {}).length ? "NAME_PROFILE" : "NAME_PROFILE_CLEAR", vars: { name } };
+    case "tmeta": return { key: "TOKEN_META", vars: { ticker: String(rec.ticker) } };
+    case "fclaim": return { key: "RESERVE_OFFER", vars: {} };
+    default: return pay ? { key: "POST_UNREAD_PAY", vars: { amount: pay } } : { key: "POST_UNREAD", vars: {} };
+  }
+}
+/** The lead sentence's key and parts (plain text) for a request, from the fields the wallet signs. */
+export function sayOf(r: any): Say {
+  const p = r?.params || {};
+  const m = r?.method;
+  const site = hostOfOrigin(r?.origin);
+  const label = typeof r?.account?.label === "string" && r.account.label ? r.account.label : "";
+  if (m === "connect" || m === "getAddress" || m === "requestPermissions") return { key: "CONNECT", vars: { site } };
+  if (m === "signinWithCsd") {
+    let aud = site;
+    try { aud = siwcFieldsFor(p, String(r.origin), ANY_ACCOUNT, Date.now()).fields.domain; } catch { /* refused: the card names the refusal; the site is the origin's host */ }
+    return label ? { key: "SIGN_IN", vars: { site: aud, account: label } } : { key: "SIGN_IN_ANY", vars: { site: aud } };
+  }
+  if (m === "send") {
+    const outs = sendFields(p).outputs;
+    const tos = new Set(outs.map((o: any) => String(o?.to ?? "").toLowerCase()));
+    if (tos.size > 1) return { key: "SEND_MANY", vars: { amount: fmtCsd(sumOf(outs)), n: String(tos.size) } };
+    return { key: "SEND", vars: { amount: fmtCsd(sumOf(outs)), to: shortTo(outs[0]?.to) } };
+  }
+  const fill = fillOf(m, p);
+  if (fill) return fill.confidence === CONF_TOKEN_FILL ? { key: "BUY_TOKENS", vars: {} } : { key: "BUY", vars: { amount: fmtCsd(sumOf(fill.outputs)) } };
+  if (m === "attest") {
+    const a = attestFields(p);
+    if (a.route === "attest" && a.score === 50 && a.confidence === 0) return { key: "RESERVE_OFFER", vars: {} };
+    const tg = r.attestTarget;
+    if (a.route === "attest" && a.score === SCORE_CANCEL && tg?.mine === true && (tg.kind === "offer" || tg.kind === "bid")) return { key: tg.kind === "offer" ? "CANCEL_OFFER" : "CANCEL_BID", vars: {} };
+    return { key: "RATE", vars: { score: String(a.route === "attest" ? a.score : SCORE_CANCEL) } };
+  }
+  if (m === "sealClaim") return { key: "SEAL", vars: {} };
+  if (m === "revealClaim") return { key: "REVEAL", vars: {} };
+  if (m === "propose") return proposeSay(r);
+  return { key: "OTHER", vars: {} };
+}
+/** The lead sentence as plain text, for a page that writes it with textContent. */
+export const sayText = (s: Say): string => approveLine(s.key, s.vars);
+/** The lead sentence as markup: the line with every part escaped. */
+export function sayHtml(r: any): string {
+  const s = sayOf(r);
+  return `<p class="ap-say">${approveLine(s.key, Object.fromEntries(Object.entries(s.vars).map(([k, v]) => [k, escapeHtml(v)])))}</p>`;
+}
+// The figure under the sentence for a transfer of a token the wallet pins (a proposal's CSD outputs are the cost block's
+// "Transferred out" and "Total").
+function proposeFigure(q: ReturnType<typeof proposeFields>): string {
+  const rec = String(q.domain) === CAIRNX_DOMAIN ? decodeCairnxRecord(q.uri, q.payloadHash) as any : null;
+  const f = rec?.t === "transfer" ? pinnedFigure(rec.amount, rec.ticker) : null;
+  return f ? `<div class="ap-amt">${escapeHtml(f)}</div>` : "";
+}
+
+// ── Details: the request's kind as the protocol names it (`kind`, a title) and its technical rows (ids, hashes,
+// domains, epochs, a sign-in message's lines), closed by default ────────────────────────────────────────────────────
+// A row whose value carries a refusal or warning span (class "err": an expiry already past, a truncated field) stays in
+// view above the button, so no warning is ever behind it (test/approve-details.test.mjs). approve.ts opens and closes it.
+export const DETAILS_ID = "ap-details";
+function details(list: Row[], kind = ""): string {
+  const loud = list.filter(([, v]) => v.includes('class="err"'));
+  const quiet = list.filter(([, v]) => !v.includes('class="err"'));
+  const more = quiet.length || kind
+    ? `<div class="ap-more"><button type="button" class="text ap-more-btn" aria-expanded="false" aria-controls="${DETAILS_ID}">${APPROVE.DETAILS}<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></button><div id="${DETAILS_ID}" class="ap-details" hidden>${kind}${rows(quiet)}</div></div>`
+    : "";
+  return rows(loud) + more;
+}
+
+// The sign-in card's mount, filled once the worker says which form the sign-in signs (Wallet.signInFormNow): the key
+// that signs it, the line for a site that takes only the old form from an upgraded account, or the refusal.
+export const SIGNIN_FORM_ID = "signin-form";
+/** The mount's row for the worker's answer (approve.ts paints it): its tier and sentence, with the refusal's code; null
+ *  for none (a read that did not answer, or the old form of an account whose key is the old one). */
+export function signInFormCheck(f: unknown): { tier: Tier; key: SentenceKey; code?: string } | null {
+  const a = f as { form?: unknown; notUpdated?: unknown; code?: unknown; reason?: unknown } | null;
+  if (!a || typeof a !== "object") return null;
+  if (a.form === "new") return { tier: "ok", key: "SIGNIN_NEW_KEY" };
+  if (a.form === "old") return a.notUpdated === true ? { tier: "caution", key: "SIGNIN_SITE_OLD" } : null;
+  const key = typeof a.code === "string" ? sentenceKeyOf(a) : null;
+  return key ? { tier: "danger", key, code: a.code as string } : null;
+}
+
 // `h`: the fork height the wallet names (status pqHeight), for the cost block's line on change.
 export function describe(r: any, h: number | null = null): string {
   const p = r.params || {};
   const cost = costBlock(r, h);
-  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return title("Connect") + lede("Grant this site permission to see your address. No transaction, no funds move.") + cost;
-  if (r.method === "signin") return title("Sign in with CSD") + lede("Prove your address. No transaction, no funds move.") + cost;
+  const say = sayHtml(r);
+  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return say + lede("Grant this site permission to see your address. No transaction, no funds move.") + cost;
   // Audience-bound SIWC. The audience is the real requesting site (origin), bound into the signed message; shown
   // prominently so the user sees which site they authenticate to. A page that declared a different domain than its
   // origin gets a warning: the wallet will refuse it.
@@ -479,8 +618,8 @@ export function describe(r: any, h: number | null = null): string {
       ...(f.requestId !== undefined ? [["Request id", escapeHtml(f.requestId)] as Row] : []),
       ...(sf!.notBeforeSecs !== undefined ? [["Not valid before", `~${sf!.notBeforeSecs}s from now`] as Row] : []),
     ] : [];
-    return title(`Sign in to <code>${escapeHtml(aud)}</code>`) + lede("Prove your address to this site. <b>No transaction, no funds move.</b>") + mism + refused + cost + stmt
-      + rows([["Audience", escapeHtml(aud)], ["Nonce", `<code>${escapeHtml(nshort)}</code>`], ...(sf ? [["Expires", `in ~${sf.expSecs}s`] as Row] : []), ...extra]);
+    return say + lede("<b>No transaction, no funds move.</b>") + `<div id="${SIGNIN_FORM_ID}" hidden></div>` + mism + refused + cost + stmt
+      + details([["Audience", escapeHtml(aud)], ["Nonce", `<code>${escapeHtml(nshort)}</code>`], ...(sf ? [["Expires", `in ~${sf.expSecs}s`] as Row] : []), ...extra], title(`Sign in to <code>${escapeHtml(aud)}</code>`));
   }
   // Clear-signing: show everything the site controls and the chain will commit, not just the domain and the fee.
   if (r.method === "propose") {
@@ -531,8 +670,8 @@ export function describe(r: any, h: number | null = null): string {
         // Weight first (test/approve-layout-chrome.test.mjs): the cost rows, the warnings (approve.ts adds a name
         // action's verdict after #send-warn), the record's subject and money rows, the outputs; then the explanations,
         // the expiry and the hashes.
-        return cx.title + cost + xfer + feeWarn + SEND_WARN + cx.main + outRows + cx.notes
-          + rows([...exp, ["Payload hash", `<code>${truncLoud(String(q.payloadHash || "(none)"), 80)}</code>`], ["Anchored as", "a cairnx:v1 proposal"]]);
+        return say + proposeFigure(q) + cost + xfer + feeWarn + SEND_WARN + cx.main + outRows + cx.notes
+          + details([...cx.tech, ...exp, ["Payload hash", `<code>${truncLoud(String(q.payloadHash || "(none)"), 80)}</code>`], ["Anchored as", "a cairnx:v1 proposal"]], cx.title);
       }
     }
     // M15 (B5i): the raw branch renders dApp-supplied free text. Money rows first (the fee and any funds leaving the
@@ -547,8 +686,8 @@ export function describe(r: any, h: number | null = null): string {
       ? caution(`This wallet does not recognise this cairnx:v1 record, so it cannot show what it does; it may be a record type newer than this wallet. The network may give it no effect, and ${spent} spent either way.`)
       : "";
     const otherDomain = unread ? "" : lede(`This wallet does not interpret records of this domain: they cannot change CairnX names, tokens or offers. This one costs the network fee${outs.length ? " and the outputs shown" : ""}.`);
-    return title("Post a proposal") + cost + xfer + unread + SEND_WARN + outRows + otherDomain
-      + rows([...exp, ["Domain", `<code>${truncLoud(String(q.domain), MAX_DOMAIN_BYTES)}</code>`], ["Payload hash", `<code>${truncLoud(String(q.payloadHash || "(none)"), 80)}</code>`], ["URI", `<code>${truncLoud(String(q.uri || "(none)"), MAX_URI_BYTES)}</code>`]]);
+    return say + proposeFigure(q) + cost + xfer + unread + SEND_WARN + outRows + otherDomain
+      + details([...exp, ["Domain", `<code>${truncLoud(String(q.domain), MAX_DOMAIN_BYTES)}</code>`], ["Payload hash", `<code>${truncLoud(String(q.payloadHash || "(none)"), 80)}</code>`], ["URI", `<code>${truncLoud(String(q.uri || "(none)"), MAX_URI_BYTES)}</code>`]], title("Post a proposal"));
   }
   // score and confidence are serialized as u32 (>>>0); the window shows the same value that is signed, so a negative
   // or oversized input cannot show one thing and commit another.
@@ -559,8 +698,8 @@ export function describe(r: any, h: number | null = null): string {
     const target = `<code>${truncLoud(String((af.route === "fill" ? af.fill.proposalId : af.proposalId) || "(none)"), 80)}</code>`;
     if (af.route === "fill") {
       const tokenFill = danger(`<b>Token-priced fill: approving spends tokens from your CairnX balance.</b> If this attests an open offer, the convention debits its asking amount + ${FEE_BPS_V16 / 100}% protocol fee (computed below when available). Only approve if you intend to buy from this offer; verify its price on the site or the explorer first.`) + TOKEN_SIM;
-      return title("Fill offer") + tokenFill + scoreRefusedNote(af.fill, p.score) + cost + lede(FILL_RECORDS)
-        + rows([["Offer", target], ["Attestation", attestation(af.fill.score, af.fill.confidence)]]);
+      return say + tokenFill + scoreRefusedNote(af.fill, p.score) + cost + lede(FILL_RECORDS)
+        + details([["Offer", target], ["Attestation", attestation(af.fill.score, af.fill.confidence)]], title("Fill offer"));
     }
     const score = af.score, conf = af.confidence;
     // CairnX v1.7: score 50 / confidence 0 is a claim-to-fill reservation on an open CSD offer, a payment-free attest
@@ -571,10 +710,10 @@ export function describe(r: any, h: number | null = null): string {
       const v28warn = lowestChainHeight(Number(r.tipFloor) || 0) >= V28_HEIGHT
         ? danger(`The chain has passed the v2.8 upgrade (block ${V28_HEIGHT}): this legacy reservation type is <b>rejected</b> on-chain, so approving would be a no-op that still costs the network fee. Use the site's current buy flow instead.`)
         : "";
-      return title("Reserve an open offer") + cost + v28warn + lede(`v1.7 claim-to-fill. This <b>moves no money</b>: it reserves the offer so only you can fill it for ~${CLAIM_WINDOW_BLOCKS_V20} blocks. You pay only when you complete the purchase.`)
-        + rows([["Offer", target], ["Attestation", "score 50 (claim) · no payment"]]);
+      return say + cost + v28warn + lede(`v1.7 claim-to-fill. This <b>moves no money</b>: it reserves the offer so only you can fill it for ~${CLAIM_WINDOW_BLOCKS_V20} blocks. You pay only when you complete the purchase.`)
+        + details([["Offer", target], ["Attestation", "score 50 (claim) · no payment"]], title("Reserve an open offer"));
     }
-    const attRows = rows([["Target", target], ["Attestation", attestation(score, conf)]]);
+    const attRows = (kind: string): string => details([["Target", target], ["Attestation", attestation(score, conf)]], title(kind));
     // Score 0 from the proposer of an open CairnX offer or bid cancels it; from anyone else it changes nothing there.
     // approve.ts reads the target before the paint (`attestTarget`): mine names this paint's account as its proposer.
     if (score === SCORE_CANCEL) {
@@ -582,13 +721,13 @@ export function describe(r: any, h: number | null = null): string {
       if (tg?.mine === true && (tg.kind === "offer" || tg.kind === "bid")) {
         const what = tg.kind;
         const offerNote = what === "offer" ? ", and CairnX releases what the offer holds back to you. A taker-bound offer, or one under a live reservation hold, cannot be cancelled" : "";
-        return title(`Cancel your ${what}`) + cost + lede(`The node reports this ${what} as listed by this account. Score 0 from its lister cancels it if it is still open${offerNote}. The network fee is paid either way.`) + attRows;
+        return say + cost + lede(`The node reports this ${what} as listed by this account. Score 0 from its lister cancels it if it is still open${offerNote}. The network fee is paid either way.`) + attRows(`Cancel your ${what}`);
       }
       if (!tg || tg.unknown === true) {
-        return title("Support / review") + cost + lede("Score 0 cancels the target if it is your open CairnX offer or bid. The wallet could not read the target from the node, so it cannot tell whether this is a cancel.") + attRows;
+        return say + cost + lede("Score 0 cancels the target if it is your open CairnX offer or bid. The wallet could not read the target from the node, so it cannot tell whether this is a cancel.") + attRows("Support / review");
       }
     }
-    return title("Support / review") + cost + attRows;
+    return say + cost + attRows("Support / review");
   }
   if (r.method === "sealClaim") {
     // The claim text being committed: sealClaim hashes {domain, claim, nonce} into the on-chain payloadHash, so a
@@ -597,20 +736,20 @@ export function describe(r: any, h: number | null = null): string {
     const sf = sealFields(p);
     const claim = sf.claim;
     const refusedNote = sf.refused ? danger(`The wallet will refuse this request and sign nothing: ${escapeHtml(sf.refused.replace(/^sealClaim: /, ""))}.`) : "";
-    return title("Seal a claim") + refusedNote + lede("Commit a hidden claim on-chain, to reveal later. The salt stays in your wallet; the claim is published only when you reveal.") + cost
-      + rows([["Domain", `<code>${truncLoud(sf.domain, MAX_DOMAIN_BYTES)}</code>`], ...(claim ? [["Claim", `<code>${truncLoud(claim, 200)}</code>`] as Row] : [])]);
+    return say + refusedNote + lede("Commit a hidden claim on-chain, to reveal later. The salt stays in your wallet; the claim is published only when you reveal.") + cost
+      + rows(claim ? [["Claim", `<code>${truncLoud(claim, 200)}</code>`]] : []) + details([["Domain", `<code>${truncLoud(sf.domain, MAX_DOMAIN_BYTES)}</code>`]], title("Seal a claim"));
   }
   // M14 (B5h): a reveal publishes a secret. The full seal txid shows, and approve.ts fills #reveal-preview with the
   // domain and the claim text from the wallet's own sealed claims (a local read), so the user sees which secret.
-  if (r.method === "revealClaim") return title("Reveal a sealed claim") + cost + REVEAL_PREVIEW + lede("Publish the sealed text; it becomes public and provably committed earlier.")
-    + rows([["Seal tx", `<code>${truncLoud(revealFields(r.params).txid, 80)}</code>`]]);
+  if (r.method === "revealClaim") return say + cost + REVEAL_PREVIEW + lede("Publish the sealed text; it becomes public and provably committed earlier.")
+    + details([["Seal tx", `<code>${truncLoud(revealFields(r.params).txid, 80)}</code>`]], title("Reveal a sealed claim"));
   // Send is the dApp method that moves funds to a page-chosen recipient: every recipient in full, each amount, the
   // total and the fee. #send-warn is filled by approve.ts (first-time and address-poisoning).
   if (r.method === "send") {
     const outs = sendFields(p).outputs;
     const total = outs.reduce((a: number, o: any) => a + baseVal(o.value), 0);
     const hero = outs.length > 1 ? `${fmtCsd(total)} <span class="dim">to ${outs.length} recipients</span>` : fmtCsd(outs[0]?.value);
-    return title("Send CSD") + `<div class="ap-amt">${hero}</div>` + cost + SEND_WARN + rows(outputRows(outs));
+    return say + `<div class="ap-amt">${hero}</div>` + cost + SEND_WARN + rows(outputRows(outs));
   }
   // Fill: an attest and payment outputs in one tx; CairnX applies the delivery afterwards and may refuse it, and a
   // refused CSD-paid fill keeps its payment, so the copy never calls it atomic. Funds move to a page-chosen recipient, so it
@@ -629,11 +768,11 @@ export function describe(r: any, h: number | null = null): string {
     // Weight first (test/approve-layout-chrome.test.mjs): the amount, the cost rows, the warnings, the listing (what the
     // fill buys) and the recipients, so a fill to many recipients keeps what it buys above the buttons; then the
     // explanation, the offer id and the attestation.
-    return title("Fill offer") + (outs.length ? `<div class="ap-amt">${fmtCsd(total)}</div>` : "")
+    return say + (outs.length ? `<div class="ap-amt">${fmtCsd(total)}</div>` : "")
       + tokenFill + scoreRefusedNote(ff, p.score) + cost + SEND_WARN + (tokenFill ? "" : FILL_VIEW) + rows(outputRows(outs)) + lede(tokenFill ? FILL_RECORDS : FILL_PAYS)
-      + rows([["Offer", `<code>${truncLoud(String(ff.proposalId || "(none)"), 80)}</code>`], ["Attestation", attestation(ff.score, conf)]]);
+      + details([["Offer", `<code>${truncLoud(String(ff.proposalId || "(none)"), 80)}</code>`], ["Attestation", attestation(ff.score, conf)]], title("Fill offer"));
   }
-  return title(escapeHtml(r.method)) + cost;
+  return say + cost + details([], title(escapeHtml(r.method)));
 }
 
 // The listed offer's expiry on a fill card. `tip` is the served tip, `bound` chainbound.ts lowestChainHeight (approve.ts
@@ -781,7 +920,7 @@ export function balanceShortNote(back: "Reject this" | "Go back"): string {
 
 // Base units that will LEAVE the wallet if this request is approved (for balance-after).
 export function debitOf(r: any): number {
-  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions" || r.method === "signin" || r.method === "signinWithCsd") return 0;
+  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions" || r.method === "signinWithCsd") return 0;
   // a propose may carry protocol-fee outputs (CairnX deploy / name registration): they count like a send's
   return signedOutputs(r).reduce((a: number, o: any) => a + baseVal(o.value), 0) + baseVal(signedFee(r));
 }
@@ -1053,7 +1192,7 @@ export function nfinalizeApproveGate(fetched: NameFetchResult, me: string, tip: 
 
 // The cost rows from the request's own params (no network): what leaves the wallet, the network fee and the total,
 // with a note for what the rows cannot show. approve.ts fills #bal-after from the balance read.
-const NO_FUNDS = new Set(["connect", "getAddress", "requestPermissions", "signin", "signinWithCsd"]);
+const NO_FUNDS = new Set(["connect", "getAddress", "requestPermissions", "signinWithCsd"]);
 function costNote(r: any): string {
   const tokenFill = isTokenFill(r.method, r.params);
   if (r.method === "fillOffer") return tokenFill ? "Plus tokens debited from your CairnX balance per the offer's terms." : "";
@@ -1062,25 +1201,40 @@ function costNote(r: any): string {
   if (r.method === "send") return "";
   return "The network fee is paid to miners, plus a tiny chain fee.";
 }
-/** The review's line that from H change under csd-tx LEAST_CHANGE is added to the fee (core/node.ts assembleValueTx),
- *  for a request that pays CSD out; empty while no fork height `h` is named or nothing is paid out. */
-export function foldNote(h: unknown, paysOut: boolean): string {
-  return paysOut && Number.isSafeInteger(h) ? sentenceOf("FEE_FOLD", undefined, { amount: fmtCsd(LEAST_CHANGE) }).text : "";
+/** The review's line on change under csd-tx LEAST_CHANGE, which from H is added to the fee (core/node.ts
+ *  assembleValueTx), for a request that pays CSD out. `added`: what this payment's settled fee adds to the asked one
+ *  (core/node.ts sendQuote): the line names it, and says nothing where it is 0; unknown, the rule while a fork height `h`
+ *  is named. Empty when nothing is paid out. */
+export function foldNote(h: unknown, paysOut: boolean, added?: number): string {
+  if (!paysOut) return "";
+  if (added !== undefined) return added > 0 ? sentenceOf("FEE_FOLDED", undefined, { amount: fmtCsd(added), least: fmtCsd(LEAST_CHANGE) }).text : ""; // MUTATE_FOLD_UNNAMED
+  return Number.isSafeInteger(h) ? sentenceOf("FEE_FOLD", undefined, { amount: fmtCsd(LEAST_CHANGE) }).text : "";
+}
+/** The fee a request's cost rows show: `r.settledFee` where the window set it (approve.ts: the fee the payment pays
+ *  once settled, at least the asked one), else the asked fee. */
+export function shownFeeOf(r: any): number {
+  const asked = baseVal(signedFee(r)), settled = Number(r?.settledFee);
+  return Number.isSafeInteger(settled) && settled > asked ? settled : asked;
+}
+/** What the window asks the worker's balance read to work out for a request (Wallet.balance `quote`): a send's
+ *  outputs and fee; null for any other request, whose cost rows show the asked fee. */
+export function sendQuoteOf(r: any): { outputs: number; fee: number } | null {
+  return r?.method === "send" ? { outputs: signedOutputs(r).length, fee: baseVal(signedFee(r)) } : null;
 }
 export function costBlock(r: any, h: number | null = null): string {
   const balance: Row = ["Balance after", `<span id="bal-after" class="dim">checking</span>`];
   if (NO_FUNDS.has(r.method)) return `<div id="cost" class="cost">${rows([["Cost", "None: no funds move"], balance])}<p class="ap-note">This only proves your address to the site.</p></div>`;
   // A reveal posts a stored preimage to the Cairn API: no transaction, no fee.
   if (r.method === "revealClaim") return `<div id="cost" class="cost">${rows([["Cost", "None: no transaction, no fee"], balance])}</div>`;
-  const fee = baseVal(signedFee(r));
+  const fee = baseVal(signedFee(r)), shown = shownFeeOf(r), known = Number.isSafeInteger(r?.settledFee);
   const out = debitOf(r) - fee;
   const list: Row[] = [
     // a send and a fill show what leaves above the rows (the amount); a propose's outputs get their own row here
     ...(out > 0 && r.method === "propose" ? [["Transferred out", fmtCsd(out)] as Row] : []),
-    ["Network fee", feeValue(signedFee(r) as number)],
-    ...(out > 0 ? [["Total", fmtCsd(debitOf(r))] as Row] : []),
+    ["Network fee", feeValue(known ? shown : signedFee(r) as number)],
+    ...(out > 0 ? [["Total", fmtCsd(out + shown)] as Row] : []),
     balance,
   ];
-  const note = [costNote(r), foldNote(h, out > 0)].filter(Boolean).join(" ");
+  const note = [costNote(r), foldNote(h, out > 0, known ? shown - fee : undefined)].filter(Boolean).join(" ");
   return `<div id="cost" class="cost">${rows(list)}${note ? `<p class="ap-note">${note}</p>` : ""}</div>`;
 }

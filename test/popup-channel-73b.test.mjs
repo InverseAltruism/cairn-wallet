@@ -5,7 +5,7 @@
 //     the commit message). The dApp path runs signin/propose/attest from resolvePending, and the content
 //     flush runs from the alarm, neither through runPopupMethod.
 //     `reset` has no sender either but stays: its case wipes the site consents (pinned by pentest.ts §15).
-//     RED-FIRST: restore any of the five cases in background.ts runPopupMethod and its row in (1) fails.
+//     RED-FIRST: restore any of the five entries in the popup's table (popup-methods.ts) and its row in (1) fails.
 //     PAIRED HONEST PATH: (2) the methods the popup does send still answer, and a dApp propose still
 //     reaches the approval queue.
 // (3) A saved remote RPC is moved to the Cairn proxy when the service worker loads the wallet, the popup

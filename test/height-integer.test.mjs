@@ -20,6 +20,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { describe, offerExpiryLine } from "../src/popup/clearsign.ts";
 import { mkCoin, txReply } from "./_coin.ts";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("served and stored heights count only as positive safe integers:");
 const FRACT = [ANCHOR + 0.5, 150_000.5];
@@ -52,7 +53,7 @@ const coin = mkCoin(5_000_000_000);
 const hexOf = (b) => "0x" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 for (const floor of [0, ANCHOR + 5, ...FRACT]) {
   const st = memoryStore(); const w = new Wallet(st);
-  const { addr } = await w.create("pw-int-floor-12345");
+  const { addr } = await w.importKey(generate().privkey, "pw-int-floor-12345");
   if (floor) await st.set("spvNodeTipFloor", floor);
   const submitted = [];
   globalThis.fetch = async (url, init) => {
@@ -74,7 +75,7 @@ for (const floor of [0, ANCHOR + 5, ...FRACT]) {
 // C. The same stored floor in every other check.
 {
   const st = memoryStore(); const w = new Wallet(st);
-  await w.create("pw-int-floor-c-12345");
+  await w.importKey(generate().privkey, "pw-int-floor-c-12345");
   await st.set("spvNodeTipFloor", ANCHOR + 0.5);
   const tf = await w.tipFloor();
   check(`C. Wallet.tipFloor() reads a stored ${ANCHOR + 0.5} as 0, and the offer-id bound at a served tip of 50,000 is the anchor (${offerIdChainBound(50_000, tf)})`, tf === 0 && offerIdChainBound(50_000, tf) === ANCHOR && offerIdChainBound(50_000, ANCHOR + 0.5) === ANCHOR);

@@ -5,8 +5,8 @@ is canonical and `CLAUDE.md` is a symlink to it. Production and operations speci
 intentionally out of scope here and maintained privately by the maintainers.
 
 The first non-custodial browser wallet for Compute Substrate (CSD): a Chrome MV3 extension (Chrome, Brave, Edge) that
-generates a BIP-39 phrase on-device, derives accounts via BIP-32/44 at m/44'/7779'/0'/0/i (7779 is this wallet's own
-coin-type convention), encrypts keys locally, and signs everything on-device. It is the fund-custody endpoint of the
+generates a BIP-39 phrase on-device, derives accounts as new-form addresses of it (csd-slh `KIND_NEW_ADDRESS`, a wallet
+made from 0.4.1) or via BIP-32/44 at m/44'/7779'/0'/0/i (an older wallet; 7779 is this wallet's own coin-type convention), encrypts keys locally, and signs everything on-device. It is the fund-custody endpoint of the
 ecosystem: CSD sends, CairnX token transfers, .csd name operations (renew, set-primary, send-to-name with in-wallet
 SPV), sealed commit-reveal claims, Cairn posts, CairnX offer fills (the payment and the fill record in one
 transaction; CairnX decides delivery, and a refused fill keeps the payment), the `window.cairn` dApp provider used by
@@ -21,9 +21,9 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 ## Check
 
 ```bash
-npm ci                        # CI uses --ignore-scripts
+npm ci --no-audit --ignore-scripts   # as CI does
 npm run typecheck
-npm run lint                  # Biome, four rules only (biome.json; test/lint-config.test.mjs)
+npm run lint                  # Biome, four rules, and in src/core no host object (biome.json; test/lint-config.test.mjs, test/core-host-globals.test.mjs)
 npm run check:dashes-paths    # em dashes in docs, sibling-checkout reads in code
 npm test                      # test/run.mjs, sequential and offline; one file: npx tsx test/<file>
 npm run build                 # tripwires run here -> dist/ (load it unpacked at chrome://extensions)
@@ -31,14 +31,19 @@ npm run verify:vendor         # vendor-freshness gate
 npm run package               # deterministic zips + sha256
 ```
 
+- Install with `npm ci --no-audit --ignore-scripts` for every build and release: an install script could fetch a
+  binary that the lockfile's hashes do not cover (esbuild's can, under an npm that runs it).
 - New test files are discovered by the runner, not hand-listed; `COMMITTED_EXPECTED_MIN` in `test/run.mjs` is the
   floor that fails it if a gate file is dropped.
 - Test files use the one shared helper `test/helpers/check.mjs` (`checker()`); files still on a local bare helper
   adopt it when touched.
 - The in-Chrome tests (`test/*-chrome.test.mjs`) print SKIP without `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` (a
   full Chromium); `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure, and CI sets it.
-- `node scripts/ux-shots.mjs` is the headless UI walk. `tsx scripts/live-e2e.ts` is maintainer-only: it spends about
-  0.03 CSD of real mainnet funds.
+- The test build for the private test network (`node build.mjs --profile <file>` into dist-test/, its constant-only
+  diff and the walk's launcher): `docs/TESTING.md`, "The test build". The store packer refuses it.
+- `node scripts/ux-shots.mjs` (after the build) pictures every screen of every flow in both themes, offline, behind
+  the real worker; what it walks and checks: `docs/TESTING.md`. `tsx scripts/live-e2e.ts` is maintainer-only: it
+  spends about 0.03 CSD of real mainnet funds.
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint, check:dashes-paths, the suite with its in-Chrome tests
   required, the build, verify:vendor and a gitleaks `secrets` job. The runner, the helpers, what the main test files
   cover and the CI pins: `docs/TESTING.md`.
@@ -78,11 +83,14 @@ Signing and funds:
 - Local signing only. The wallet never signs a digest a server handed it. Inputs are always wallet-selected; change
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
-  carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`binding.ts`) has
-  no caller in this version; it takes no commitment, topic or locktime from a caller, is offered only from a verified tip at K below
-  H, one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
-  expired one is made again on the same inputs while they are unspent, never sent again
-  (test/binding.test.mjs).
+  carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`upgrade.ts`)
+  takes no commitment, topic or locktime from a caller, is made only from words this wallet made that the disk holds as checked (the user's copy, or a record that names their
+  key), is
+  signed by the old key alone from a verified tip at H, only on a click that names what the wallet has (the accounts,
+  their exact sum and the words the page showed; else `UPGRADE_CHANGED` for the whole click, test/upgrade-flow.test.mjs),
+  one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
+  expired one is made again, signed anew on any coin of the account (a node mines no record past its expiry), never sent
+  again (test/upgrade.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
@@ -96,7 +104,7 @@ Signing and funds:
 - What you see is what you sign: frozen review snapshots; confirm-time name re-resolve (another address or a proven
   lapse refuses; a look-up that cannot check again, a verified-regression or a lapse the review did not show asks a
   second click that signs the reviewed address, test/name-recheck-dom.test.mjs); account-switch-mid-approval refusal
-  (ACCOUNT_CHANGED); fee-gate crossing refusal (FEE_CHANGED); bidi- and zero-width-hardened escapeHtml. The approval window reads every request
+  (ACCOUNT_CHANGED); fee-gate crossing refusal, and a send's fee with its small change added above the one its review showed (FEE_CHANGED; test/fee-settled.test.mjs); bidi- and zero-width-hardened escapeHtml. The approval window reads every request
   field it shows or uses from `src/core/signfields.ts`, which the sign path builds from
   (test/sign-display-parity.test.mjs), and it re-fetches the reservation and runs `finalizeWinnerCheck` before
   allowing a fee-burning finalize.
@@ -121,7 +129,8 @@ Signing and funds:
   verification, its walk to the session pin (headers verified earlier in the same browser session), or its walk to a
   seal the unlocked vault's key proves (a seal that does not match is absent, never a refusal): that check is the
   storage-poisoning defence. When the node tip cannot be read, `prepare` syncs nothing and reports
-  `tipKnown: false`, and the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs).
+  `tipKnown: false`, the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs) and a search for accounts is not
+  complete (test/search-enter-worker.test.mjs (c2)).
 - Display-only reads never reach a signature: `src/core/market.ts` (the USD line; test/usd-line.test.mjs scans for
   other importers) and `src/core/cairnxview.ts`.
 - An unrevealed sealed claim is never deleted except by `reset()`: the cap evicts revealed records only, and
@@ -197,8 +206,7 @@ Vendored consensus, permissions and the build:
   (test/user-server-writes.test.mjs).
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
   (sealed-claim preimages are vault-key-encrypted at rest, pinned by test/seal-encrypt.test.mjs; an OS-level
-  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material,
-  except a payment kept to be signed again from the upgrade, which it can plant: `SECURITY.md` states the limits);
+  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material);
   PBKDF2-600k, with Argon2id on the roadmap; keys are hot in the service worker while unlocked (hardware-wallet
   support is on the roadmap); no external professional audit yet (it is the top roadmap item).
 
@@ -237,8 +245,9 @@ and a maintainer handles versioning and release.
    (release.yml builds whatever commit a pushed `v*` tag names); it prints `on-master` or nothing:
    `git rev-list --first-parent origin/master | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on-master`.
    release.yml runs `anchors` (re-walks the table against the public chain; the
-   newest entry must be 1,000 to 6,000 below the public tip), `build` (npm ci, typecheck, test, verify:vendor,
-   package) and `release` (checks the zips' sha256, writes the SLSA attestation, creates the GitHub release). Only
+   newest entry must be 1,000 to 6,000 below the public tip), `test` (npm ci, typecheck, the suite), `build` (needs
+   `test`; only npm ci, verify:vendor and package, so no test or downloaded browser runs where the packer reads)
+   and `release` (checks the zips' sha256, writes the SLSA attestation, creates the GitHub release). Only
    `release` holds write permissions, and it checks nothing out and installs nothing, so tests and dev dependencies
    never run with the attestation token in reach (`test/release-workflow-permissions.test.mjs`). Both workflows
    default to `permissions: {}` with per-job grants and check out with `persist-credentials: false`. The jobs in
@@ -289,7 +298,8 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   renderer and its chain check, icons.
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
-- `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
+- `src/core/`: keys (`keystore.ts`, `account.ts`), the vault and its accounts (`vault.ts`), the second sealed document for new keys
+  in its two places (`walletkeys.ts`, `keycopies.ts`, `strictstore.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
   `coinverify.ts`, `txvalidate.ts` and the signer `signer.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
   request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
   `namespv.ts`, `spvbind.ts`, the header store and the anchor table), the one door to the vendored convention folds

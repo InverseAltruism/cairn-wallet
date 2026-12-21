@@ -7,6 +7,7 @@
 // unit-tested in Node against the same code path).
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils";
 
+// biome-ignore lint/style/noRestrictedGlobals: WebCrypto is the platform's, the same in every shell this core runs in
 const SUBTLE = (globalThis.crypto as Crypto).subtle;
 const PBKDF2_ITERS = 600_000;
 // Minimum password length for a NEW vault (create / restore / import). The KDF (600k PBKDF2) raises
@@ -29,7 +30,9 @@ const bs = (u: Uint8Array): BufferSource => u as unknown as BufferSource;
 export interface Vault { v: 1; iter: number; salt: string; iv: string; ct: string }
 
 async function deriveKey(password: string, salt: Uint8Array, iter: number): Promise<CryptoKey> {
-  const base = await SUBTLE.importKey("raw", bs(utf8ToBytes(password)), "PBKDF2", false, ["deriveKey"]);
+  const pw = utf8ToBytes(password);
+  let base: CryptoKey;
+  try { base = await SUBTLE.importKey("raw", bs(pw), "PBKDF2", false, ["deriveKey"]); } finally { pw.fill(0); }
   return SUBTLE.deriveKey(
     { name: "PBKDF2", salt: bs(salt), iterations: iter, hash: "SHA-256" },
     // extractable:true so the unlocked key can be raw-exported into chrome.storage.session
@@ -43,13 +46,15 @@ async function deriveKey(password: string, salt: Uint8Array, iter: number): Prom
 // Raw-export / re-import the derived AES-GCM key for the session-persist path (above). Round-trips
 // the 32 key bytes as hex through chrome.storage.session only.
 export async function exportKeyRaw(key: CryptoKey): Promise<string> {
-  return bytesToHex(new Uint8Array(await SUBTLE.exportKey("raw", key)));
+  const raw = new Uint8Array(await SUBTLE.exportKey("raw", key));
+  try { return bytesToHex(raw); } finally { raw.fill(0); }
 }
 export async function importKeyRaw(hex: string): Promise<CryptoKey> {
   // Must be exactly 32 bytes — WebCrypto infers AES key size from byte length, so a short keyRaw would
   // silently import as a weaker AES-128 key. Reject anything but a full 256-bit key (audit KEY-3).
   if (typeof hex !== "string" || !/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error("invalid session key");
-  return SUBTLE.importKey("raw", bs(hexToBytes(hex)), { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const raw = hexToBytes(hex);
+  try { return await SUBTLE.importKey("raw", bs(raw), { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]); } finally { raw.fill(0); }
 }
 
 // Derive the AES-GCM key from a password + the vault's own salt. The wallet holds
@@ -68,17 +73,18 @@ export async function deriveVaultKey(password: string, saltHex: string, iter: nu
 // Encrypt with an already-derived key + existing salt, rolling a FRESH random IV
 // every time (AES-GCM nonce reuse under the same key would be catastrophic).
 export async function sealWith(plaintext: string, key: CryptoKey, saltHex: string, iter: number): Promise<Vault> {
-  const iv = randomBytes(12);
-  const ct = new Uint8Array(await SUBTLE.encrypt({ name: "AES-GCM", iv: bs(iv) }, key, bs(utf8ToBytes(plaintext))));
+  const iv = randomBytes(12), pt = utf8ToBytes(plaintext);
+  let ct: Uint8Array;
+  try { ct = new Uint8Array(await SUBTLE.encrypt({ name: "AES-GCM", iv: bs(iv) }, key, bs(pt))); } finally { pt.fill(0); }
   return { v: 1, iter, salt: saltHex, iv: bytesToHex(iv), ct: bytesToHex(ct) };
 }
 
 // Decrypt with an already-derived key. Throws "bad password" on tag mismatch/corrupt.
 export async function openWith(vault: Vault, key: CryptoKey): Promise<string> {
-  try {
-    const pt = await SUBTLE.decrypt({ name: "AES-GCM", iv: bs(hexToBytes(vault.iv)) }, key, bs(hexToBytes(vault.ct)));
-    return new TextDecoder().decode(pt);
-  } catch { throw new Error("bad password"); }
+  let pt: Uint8Array;
+  try { pt = new Uint8Array(await SUBTLE.decrypt({ name: "AES-GCM", iv: bs(hexToBytes(vault.iv)) }, key, bs(hexToBytes(vault.ct)))); }
+  catch { throw new Error("bad password"); }
+  try { return new TextDecoder().decode(pt); } finally { pt.fill(0); }
 }
 
 // Fresh vault from a password (generates the salt). Returns the derived key too so

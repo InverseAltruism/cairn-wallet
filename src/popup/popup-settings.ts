@@ -9,7 +9,7 @@ import { openPanel } from "./popup-panels.js";
 import { forgetTokenMeta } from "./popup-assets.js";
 import { renderCoinsInfo } from "./popup-coins.js";
 import { render } from "./popup-render.js";
-import { DEFAULT_API, isLoopbackUrl, serverOrigin } from "../core/sources.js";
+import { DEFAULT_API, LOCAL_NODE, isLoopbackUrl, serverOrigin } from "../core/sources.js";
 import { SERVER_BUTTONS, SERVER_FIELD, TONE_CLASS, hostOf, sentenceOf, type SentenceKey } from "./sentences.js";
 import type { ServerCheck } from "../core/userserver.js";
 import type { ServerStatus } from "../core/wallet.js";
@@ -41,7 +41,7 @@ function originPattern(u: string): string | null {
   try {
     const url = new URL(u);
     const host = url.host; // includes :port if present
-    if (host === "cairn-substrate.com" || host === "127.0.0.1:8789") return null;
+    if (host === "cairn-substrate.com" || host === new URL(LOCAL_NODE).host) return null;
     return `${url.protocol}//${host}/*`;
   } catch { return null; }
 }
@@ -198,7 +198,7 @@ export function showRpcMoved(from: string) {
 // ── RPC dropdown (header); preset + user-added nodes, switch with one click ──
 const RPC_PRESETS = [
   { label: "Cairn proxy", url: "https://cairn-substrate.com/api/rpc" },
-  { label: "Local node", url: "http://127.0.0.1:8789" },
+  { label: "Local node", url: LOCAL_NODE },
 ];
 async function renderRpcMenu() {
   const customs: string[] = await call("rpcList").catch(() => []);

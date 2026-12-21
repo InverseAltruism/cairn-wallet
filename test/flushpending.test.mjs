@@ -23,6 +23,7 @@ import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if (c) console.log("  ✓ " + n); };
@@ -30,7 +31,7 @@ const origFetch = globalThis.fetch;
 
 const store = memoryStore();
 const w = new Wallet(store);
-await w.create("super-secret-pw");
+await w.importKey(generate().privkey, "super-secret-pw");
 const TX_A = "0x" + "a1".repeat(32), TX_B = "0x" + "b2".repeat(32);
 
 function stub({ registerOk, parkProposal = false }) {
@@ -144,7 +145,7 @@ console.log("a post whose text the server refuses for good says so in its histor
 {
   const ps = memoryStore();
   const pw = new Wallet(ps);
-  const { addr } = await pw.create("super-secret-pw-2");
+  const { addr } = await pw.importKey(generate().privkey, "super-secret-pw-2");
   const cm = mkCoin(10e8), coin = cm.coin;
   let contentStatus = 413;
   globalThis.fetch = async (url, init) => {

@@ -19,12 +19,14 @@ export type IndexerRecord = KeyRef & { binds: boolean; locktime: number | null }
  *  the list was cut, and how many of the address's rows it could not read (above 0 its key is unknown). */
 export type IndexerKey = { tip: number; k: number | null; h: number | null; key: KeyRef | null; records: IndexerRecord[]; cut: boolean; unreadable: number };
 
-/** The key that spends the address from H: bound to a commitment, unbound, or unavailable (K unknown, no answer that
- *  counts, or answers that differ at the highest tip, each such host named). */
+/** The key that spends the address from H: bound to a commitment, unbound (`by`: the answers that name no key stand on
+ *  two machines or more, one, or a node on this computer set as the RPC alone), or unavailable (K unknown, no answer
+ *  that counts, or answers that differ at the highest tip, each such host named, and `named` the keys they name there,
+ *  null for none). */
 export type KeyNow =
   | { kind: "bound"; commitment: string; txid: string; height: number }
-  | { kind: "unbound" }
-  | { kind: "unavailable"; why: "k-unknown" | "no-answer" | "disputed"; hosts: string[] };
+  | { kind: "unbound"; by: "two" | "one" | "local" }
+  | { kind: "unavailable"; why: "k-unknown" | "no-answer" | "disputed"; hosts: string[]; named?: (string | null)[] };
 /** A record waiting in a node's pool, with the hosts that show it. */
 export type Waiting = { commitment: string; txid: string; hosts: string[] };
 /** A record of the address: `counts` false when it binds nobody for good (mined below K, or its locktime is not K),
@@ -36,11 +38,12 @@ export type HistoryRecord = KeyRef & { binds: boolean; counts: boolean | null };
 export type History =
   | { kind: "read"; records: HistoryRecord[]; through: number; missing: { from: number; to: number } | null; cut: boolean }
   | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
-/** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
+/** What a lookup gives. `binding`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
  *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved.
  *  A binding is `backed` when the answers that name its commitment come from two machines or more, or from a node on
- *  this computer set as the RPC alone (readKeyState). */
-export type KeyState = { k: number | null; tip: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
+ *  this computer set as the RPC alone (readKeyState). `tip` is the highest among the answers that count, `low` the
+ *  lowest, null unless two machines gave one or a node on this computer is the RPC. */
+export type KeyState = { k: number | null; tip: number | null; low: number | null; key: KeyNow; binding: Binding | null | "unknown"; waiting: Waiting[]; history: History };
 
 const HASH = /^0x[0-9a-f]{64}$/;
 const U32 = 2 ** 32;
@@ -118,7 +121,7 @@ const bindingOf = (r: KeyRef | null, parties: readonly { host: Host; key: KeyRef
  * up to the highest tip of any answer that counts marked missing.
  */
 export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers: Answered<IndexerKey>): KeyState {
-  if (!pair) return { k: null, tip: null, key: { kind: "unavailable", why: "k-unknown", hosts: [] }, signWith: "unknown", waiting: [], history: { kind: "waiting", why: "k-unknown" } };
+  if (!pair) return { k: null, tip: null, low: null, key: { kind: "unavailable", why: "k-unknown", hosts: [] }, binding: "unknown", waiting: [], history: { kind: "waiting", why: "k-unknown" } };
   const { h, k } = pair;
   const counted = nodes.filter((n) => n.reply.k === k && keyFits(n.reply.key, k, n.reply.tip));
   const idx = indexers.filter((i) => i.reply.k === k && i.reply.h === h);
@@ -126,21 +129,22 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     ...counted.map((n) => ({ host: n.host, tip: n.reply.tip, key: n.reply.key, node: true })),
     ...idx.filter((i) => indexerKeyCounts(i.reply, k)).map((i) => ({ host: i.host, tip: i.reply.tip, key: i.reply.key, node: false })),
   ];
-  let key: KeyNow, signWith: KeyState["signWith"], tip: number | null = null;
+  let key: KeyNow, binding: KeyState["binding"], tip: number | null = null;
+  const low = new Set(parties.map((p) => p.host.machine)).size >= 2 ? Math.min(...parties.map((p) => p.tip)) : null;
   if (!parties.length) {
     key = { kind: "unavailable", why: "no-answer", hosts: [] };
-    signWith = "unknown";
+    binding = "unknown";
   } else {
     tip = Math.max(...parties.map((p) => p.tip));
     const atTop = parties.filter((p) => p.tip === tip), ref = atTop[0]!;
     const differ = atTop.filter((p) => !sameKey(p.key, ref.key));
     if (differ.length) {
-      key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin) };
+      key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin), named: [...new Set(atTop.map((p) => p.key?.commitment ?? null))] };
       const node = atTop.find((p) => p.node);
-      signWith = node ? bindingOf(node.key, parties) : "unknown";
+      binding = node ? bindingOf(node.key, parties) : "unknown";
     } else {
-      key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound" };
-      signWith = bindingOf(ref.key, parties);
+      key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound", by: new Set(parties.filter((p) => p.key === null).map((p) => p.host.machine)).size >= 2 ? "two" : "one" };
+      binding = bindingOf(ref.key, parties);
     }
   }
   // An index with unreadable rows gives no history: its list would read as the address's whole record.
@@ -165,10 +169,14 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     const seen = waiting.find((w) => w.txid === p.txid);
     if (seen) seen.hosts.push(n.host.origin); else waiting.push({ commitment: p.commitment, txid: p.txid, hosts: [n.host.origin] });
   }
-  return { k, tip, key, signWith, waiting, history };
+  return { k, tip, low, key, binding, waiting, history };
 }
 
 export type KeyReadOpts = {
+  /** The key kept for `addr` is another than the one kept before: `since`, when that one was last read, or this read's
+   *  own time when none was kept. Cairn's hosts and a saved server only. */
+  changed?: (addr: string, commitment: string | null, since: number) => void;
+  now?: () => number;
   hosts?: () => readonly Host[];
   first?: () => "defaults" | "user";
   indexerHosts?: readonly Host[];
@@ -192,7 +200,7 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
     const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
     // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
     // there: its answer backs the key alone.
-    return s.signWith && s.signWith !== "unknown" ? { ...s, signWith: { ...s.signWith, backed: true } } : s;
+    return { ...s, low: s.tip, ...(s.binding && s.binding !== "unknown" ? { binding: { ...s.binding, backed: true, local: true } } : {}), ...(s.key.kind === "unbound" ? { key: { kind: "unbound", by: "local" } } : {}) };
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
@@ -204,17 +212,20 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
 const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
-/** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when it was backed: two machines named it, or a node on this computer alone (absent: not). */
+/** The stored key: per address, the K it was read under, the commitment the last read named (null: unbound) and `b`
+ *  true when it was backed: two machines named it (or named no key), or a node on this computer alone (absent: not); `t`
+ *  when it was last read; `s` the key a backed read named before, kept while reads that are not backed name another key
+ *  or none: the signer takes it (one machine alone does not decide the key). */
 export const KEY_STATES_KEY = "keyStates";
-type Kept = { k: number; c: string | null; b?: true };
+type Kept = { k: number; c: string | null; b?: true; t?: number; s?: string };
 
 /** A node on this computer's key per RPC and address, in the browser session's storage (chrome.storage.session). */
 export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
 const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
   new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
     const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
+    const sure = e?.b === true ? null : hash(e?.s);
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}), ...(sure && sure !== c ? { s: sure } : {}) }]] : [];
   }));
 
 /**
@@ -243,11 +254,21 @@ export class KeyStates {
   }
 
   /** What the signer takes for `addr` under `k` on `rpc`: the binding, null for unbound, "unknown" when no read under
-   *  that K gave one. */
+   *  that K gave one. A key two machines named stands against later reads that are not backed: one machine alone, at
+   *  whatever tip, naming another key or none does not stop the sends signed with it, and the node decides. */
   binding(addr: string, k: number | null, rpc: string): Binding | null | "unknown" {
     const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
     if (k === null || !e || e.k !== k) return "unknown";
-    return e.c === null ? null : { commitment: e.c, backed: e.b === true };
+    if (e.s) return { commitment: e.s, backed: true }; // MUTATE_ONE_MACHINE_KEY
+    return e.c === null ? null : { commitment: e.c, backed: e.b === true, ...(isLocal(rpc) && e.b === true ? { local: true } : {}) };
+  }
+
+  /** Who backs the "no key" kept for `addr` under `k` on `rpc` (keystate.ts KeyNow "unbound"), null when what is kept is
+   *  no such answer. A "no key" kept before its backing was kept reads as one machine's. */
+  noneBy(addr: string, k: number | null, rpc: string): "two" | "one" | "local" | null {
+    const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
+    if (k === null || !e || e.k !== k || e.c !== null) return null;
+    return e.b !== true ? "one" : isLocal(rpc) ? "local" : "two";
   }
 
   /** Reads the key state of `addr` and keeps its key; a read `signal` ended or a clear() overtook keeps nothing. */
@@ -255,19 +276,27 @@ export class KeyStates {
     const gen = this.gen;
     const s = await readKeyState(addr, pair, rpc, this.opts, signal);
     const live = () => gen === this.gen && !signal?.aborted;
-    if (!live() || !pair || s.signWith === "unknown") return s;
-    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}) }, a = addr.toLowerCase();
+    if (!live() || !pair || s.binding === "unknown") return s;
+    const backed = s.binding ? s.binding.backed : s.key.kind === "unbound" && s.key.by !== "one";
+    const a = addr.toLowerCase(), c = s.binding?.commitment ?? null;
     const run = this.chain.then(async () => {
       if (!live()) return;
+      // The key a backed read named, carried while reads that are not backed say otherwise.
+      const before = isLocal(rpc) ? this.local.get(`${rpc} ${a}`) : this.kept.get(a);
+      const sure = backed || before?.k !== pair.k ? null : before.b === true ? before.c : before.s ?? null;
+      const e: Kept = { k: pair.k, c, ...(backed ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)(), ...(sure && sure !== c ? { s: sure } : {}) };
       if (isLocal(rpc)) {
         this.local.set(`${rpc} ${a}`, e);
         try { await this.session?.set(KEY_STATES_LOCAL_KEY, Object.fromEntries(this.local)); }
         catch (err) { console.warn("[keystate] a node on this computer's key not kept for a worker restart:", err); }
         return;
       }
-      const next = new Map(this.kept).set(a, e);
+      const was = this.kept.get(a), next = new Map(this.kept).set(a, e);
       await this.store.set(KEY_STATES_KEY, Object.fromEntries(next));
-      if (gen === this.gen) this.kept = next;
+      if (gen !== this.gen) return;
+      this.kept = next;
+      // A first read is measured from itself: a payment older than the look-back before it is no change of key's.
+      if ((was?.c ?? null) !== e.c) this.opts.changed?.(addr, e.c, was?.t ?? e.t ?? 0); // MUTATE_FIRST_SINCE
     });
     this.chain = run.catch(() => undefined);
     await run;

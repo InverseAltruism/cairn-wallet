@@ -54,7 +54,12 @@ wallet picks the inputs from coins it verified against the chain and returns cha
 name outputs, never inputs or a change address. From the fork height H, once one is named, the network's rules from H
 apply at signing, which the request alone cannot show: change under 110,000 base units is added to the fee, a CSD
 output under 10,000 base units is refused (nested `BAD_OUTPUTS`), and a fee under the network's least fee for the
-signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
+signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`). For a `send` the approval window shows the fee
+with that change added, worked out on the coins the wallet will spend; if those coins change before the user approves
+so that the fee would be higher, nothing is signed and the window shows the request again with the new fee, and the
+page gets its answer only after that second approval. The fee shown is the most the payment pays: one that comes to
+less at signing (the coins changed so that the change is kept) is signed without a second showing. The answer itself
+does not carry the fee.
 
 ## Methods
 
@@ -64,8 +69,7 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 | `requestPermissions()` | none | `[{ invoker, accounts: [addr], grantedAt }]` | always |
 | `getPermissions()` | none | that array for this site; `[]` when not connected and while locked | no |
 | `revokePermissions()` | none | `{ revoked }` (boolean): ends this site's connection | no |
-| `signInWithCsd(p)` | below | `{ account, pub33, sig64, message, chainId }` | always |
-| `signIn()` | none | the legacy session; first-party only | always |
+| `signInWithCsd(p)` | below | `{ account, message, chainId }` with `{ pub33, sig64 }` or `{ pub32, sig }` (below) | always |
 | `propose(p)` | `{ domain, payloadHash, uri, expiresEpoch, fee?, outputs? }` | SubmitResult | always |
 | `attest(p)` | `{ proposalId, score, confidence, fee? }` | SubmitResult | always |
 | `send(p)` | `{ to, amount, fee? }` or `{ outputs, fee? }` | SubmitResult | always |
@@ -86,8 +90,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   and 40 hex digits and not the zero address, each `value` a positive integer or a string of decimal digits. A
   proposal with any other parameter is answered `BAD_REQUEST` before any window opens, by the check the signer
   applies (a call that reaches the signer gets it with the nested code: `BAD_REQUEST`, `BAD_OUTPUTS`, `BAD_FEE`,
-  `FEE_TOO_LOW`, `FEE_CAP` or `ZERO_ADDR_REFUSED`). Two rules stay after approval: the fee cap of 10% of the coins
-  the wallet selects needs those coins (nested `FEE_CAP`), and the node refuses at submit an empty domain or uri and
+  `FEE_TOO_LOW`, `FEE_CAP` or `ZERO_ADDR_REFUSED`). Two rules stay after approval: the fee cap (the larger of 1 CSD and 10% of the
+  coins the wallet selects) needs those coins (nested `FEE_CAP`), and the node refuses at submit an empty domain or uri and
   an all-zero payload hash (nested `SUBMIT_REJECTED`, nothing spent), rules csd-sdk does not carry and the wallet
   does not repeat.
 - `attest`: `proposalId` is `0x` and 64 hex digits; `score` and `confidence` are signed as u32 (`>>> 0`); `fee`
@@ -102,8 +106,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   (0.01 CSD) and is an integer number above zero and at most 100 CSD. A send with any other parameter (a decimal
   string `amount` included) is answered `BAD_REQUEST` before any window opens, by the checks the signer applies (a
   call that reaches the signer gets the nested `BAD_OUTPUTS`, `BAD_FEE`, `FEE_TOO_LOW`, `FEE_CAP` or
-  `ZERO_ADDR_REFUSED`). The 10% fee cap and the balance need the coins the wallet selects and are checked after
-  approval.
+  `ZERO_ADDR_REFUSED`). The fee cap (the larger of 1 CSD and 10% of the coins) and the balance need the coins the wallet
+  selects and are checked after approval.
 - `fillOffer`: `proposalId` is the offer id or the reservation (fclaim) txid; `outputs` 0 to 100 objects, each `to`
   as on a proposal and each `value` a positive integer number; `fee` as on a send and at least 5,000,000 (0.05 CSD,
   the least CairnX counts a fill with), at every height. A fill with any other target,
@@ -139,11 +143,27 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   `expirationSecs` (default 600, held to 60 to 3,600), `notBeforeSecs` (positive), `requestId` (one line, at most 256
   characters), `resources` (at most 10 entries of one line and at most 256 characters each). A request the wallet
   would refuse is answered `BAD_REQUEST` before any window opens. The wallet builds the message from the origin the
-  browser reports, signs it, and mints no session; the site's own server verifies it.
-- `signIn()`: legacy, not advertised. It works only from the wallet's configured Cairn API origin (default
-  `https://cairn-substrate.com`), or from a localhost page when that API is on localhost; elsewhere `FIRST_PARTY_ONLY`.
-- `getCapabilities()` resolves directly, with no envelope: `{ version, siwc: "1", discovery: "csd", events:
-  ["accountsChanged", "disconnect"], methods }`, where `methods` lists every method of the table except `signIn`.
+  browser reports, signs it, and mints no session; the site's own server verifies it (csd-siwc
+  `verifySiwcWithKeyRecord` takes either form below).
+- `newKey: true` in `signInWithCsd`'s parameters says the site takes the new form. Which key signs is the account's
+  kind (`src/core/siwcparams.ts` `signInForm`, of `src/core/signer.ts` `signInKey`), at any height:
+  - a site that passes `newKey: true` gets the new form `{ account, message, chainId, pub32, sig }` (an SLH-DSA
+    signature under the sign-in context of csd-slh `signSignInDigest`) from an account whose key is its new one (an
+    upgraded account, or one made by Create), and the old form `{ account, message, chainId, pub33, sig64 }` from an
+    account whose key is still the old one;
+  - a site that does not pass it gets the old form from any account that has its old key (an upgraded one included,
+    with the line "This site has not been updated for upgraded accounts. It may not accept this sign-in." in the
+    window: from the upgrade height a server that checks key records refuses the old key of an upgraded account
+    (csd-siwc `old-key-after-fork`), so such a site's page must pass `newKey`); an account with a new key only is
+    refused `SITE_NOT_UPGRADED`, before any window opens when it is the open account and the site is connected, else
+    at the sign after the window, as any request of a site that is not connected goes;
+  - the pair of the other form is absent from the answer (never `null`, never `""`);
+  - a refusal by the account's kind (`KEY_NOT_FOUND`, with `reason` `"NO_PHRASE"` for a wallet with nothing a new key
+    is made from; `VERIFY_UNAVAILABLE` with `reason` `"KEY_STATE"`; `KEY_NOT_NAMED`; `WALLET_LOCKED`; `SIGN_FAILED`) or
+    `SITE_NOT_UPGRADED` is the envelope `{ ok: false, code, error, reason? }`, and nothing is signed.
+- `getCapabilities()` resolves directly, with no envelope: `{ version, siwc: "1", siwcNewKey: true, discovery: "csd",
+  events: ["accountsChanged", "disconnect"], methods }`, where `methods` lists every method of the table.
+  `siwcNewKey` says `signInWithCsd` takes `newKey`.
 - `on(event, handler)` adds a handler and `removeListener(event, handler)` removes the same one; both return nothing.
 
 ## Limits
@@ -162,6 +182,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   unusually large.
 - Queue: at most 5 pending requests per site and 32 in all; a request past either is refused `RATE_LIMITED` before it
   is queued. There is no limit over time.
+- Size: a request whose parameters are longer than 256 KiB as UTF-8 JSON is answered `BAD_REQUEST` before any window
+  opens. A send to 500 recipients is about 37 KiB.
 - One approval window shows the requests in arrival order, the first one first ("Request 1 of N"). Approve and Reject
   take no click for 700 ms after a request is shown. Closing the window answers every queued request
   `APPROVAL_CLOSED`. A request that arrives while the wallet is locked waits behind an unlock form. A request the window
@@ -183,9 +205,9 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 - Approving `connect`, `getAddress` or `requestPermissions` records the site's origin with the address shown. That lets
   the site read the address again without a prompt while that account is active and the wallet is unlocked; it grants
   nothing else. An opaque origin (`"null"`) is not recorded. The user sees and removes connected sites in Settings.
-- The signing methods (`signInWithCsd`, `signIn`, `propose`, `attest`, `send`, `fillOffer`, `sealClaim`,
+- The signing methods (`signInWithCsd`, `propose`, `attest`, `send`, `fillOffer`, `sealClaim`,
   `revealClaim`) open the approval window every time, whether or not the site is connected, and approving one records
-  no connection; a request answered before the window (`BAD_REQUEST`, `FIRST_PARTY_ONLY`, `UNSUPPORTED_METHOD`,
+  no connection; a request answered before the window (`BAD_REQUEST`, `SITE_NOT_UPGRADED` to a connected site, `UNSUPPORTED_METHOD`,
   `FILL_IN_PROGRESS`, `RATE_LIMITED`) signs nothing. The window does not say
   whether the site is connected. A signature still shows the site the signing address: `signInWithCsd` returns it as
   `account`, and a transaction spends that account's coins on chain.
@@ -193,7 +215,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   user has approved nothing from asks (below); a connected site counts as approved. The list stays on the device,
   keeps the 500 origins approved last (an older one reads as new again) and never holds an opaque origin. It grants
   nothing, and removing the extension deletes it (as does the wallet's internal reset).
-- There is no permission per method or per site and no allowance. The only origin rule is the legacy `signIn()`.
+- There is no permission per method or per site and no allowance. The legacy `signIn()` is gone from 0.4.1: a page
+  that sends `signin` is answered `UNSUPPORTED_METHOD`.
   Any site may propose any `cairnx:v1` record (a token transfer, an offer, a name transfer, a profile write) and gets
   the same approval window the wallet's own site gets (`test/sign-display-parity.test.mjs` sections 8 and 9).
 
@@ -208,8 +231,9 @@ from an opaque origin never carries it. The line changes no button and adds no w
 shown in full, and one the wallet has not paid before, or one that resembles an address it has seen, is flagged.
 
 - Connect: "Connect", with what approving grants.
-- Sign in: "Sign in to" the site's host, with the audience, nonce, expiry, URI, resources and request id; the statement
-  is labelled as the site's text.
+- Sign in: "Sign a sign-in message for" the site's host, the key that signs it (or the line for a site that takes only
+  the old form from an upgraded account, or the refusal), with the audience, nonce, expiry, URI, resources and request
+  id under Details; the statement is labelled as the site's text.
 - Send: "Send CSD", the amount and every recipient with its amount. Approve stays off when the balance after is short.
 - Fill: "Fill offer", the total, every recipient, what the listing gives as the offer service lists it, the offer's
   expiry, the offer id and that a refused fill keeps the payment. A token-priced fill shows a warning and the offer
@@ -312,7 +336,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   `proposeFeeRefusal` (cairnx-core `CONVENTION_MIN_FEE_PROPOSE`) and `fillChecks` (`CONVENTION_MIN_FEE_ATTEST`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.
 - 512 inputs: the vendored `MAX_TX_INPUTS`.
-- 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 500 origins the
+- 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 256 KiB request
+  size: `MAX_REQUEST_BYTES` there. The 500 origins the
   wallet remembers approving: `APPROVED_CAP` there.
 - The 5 CSD fee mark: `src/popup/clearsign.ts` `FEE_WARN`. The 700 ms floor: `src/popup/approve.ts` `armButtons`.
 - The 15-minute auto-lock and the 720-epoch seal expiry: `src/core/wallet.ts` `AUTO_LOCK_MS`, `PROPOSE_EXPIRY_EPOCHS`.

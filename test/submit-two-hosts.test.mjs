@@ -26,6 +26,7 @@ import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("=== a send to both hosts ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -74,7 +75,7 @@ globalThis.fetch = async (url, init) => {
 async function sendWith(p) {
   plan = p; submits = [];
   const w = new Wallet(memoryStore());
-  await w.create("super-secret-pw");
+  await w.importKey(generate().privkey, "super-secret-pw");
   const t0 = realNow();
   const r = await w.send(RCPT, 1e8, 1e6);
   return { r, ms: realNow() - t0, hist: await w.history(), w, t0 };
@@ -162,7 +163,7 @@ const lu = await late("U");
 check("L3: the second host is unclear after the cap: the row stays maybe", lu.after.length === 1 && lu.after[0].maybe === true);
 // a row an earlier attempt made stays: that attempt may have landed
 plan = { main: "U", backup: "U" };
-const wE = new Wallet(memoryStore()); await wE.create("super-secret-pw");
+const wE = new Wallet(memoryStore()); await wE.importKey(generate().privkey, "super-secret-pw");
 const e1r = await wE.send(RCPT, 1e8, 1e6);
 plan = { main: "R", backup: { a: "R", after: MAIN_REFUSED_WAIT_MS + 400 } };
 await wE.send(RCPT, 1e8, 1e6);

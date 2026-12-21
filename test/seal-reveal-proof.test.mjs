@@ -37,6 +37,7 @@ import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { nodeTx, nodeTxOfSubmitted as blockTxOf, source } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("a seal's reveal and a post's flush against one host's proposal answer:");
 const realNow = Date.now.bind(Date);
@@ -80,7 +81,7 @@ async function sealedWallet({ holds = true, readable = true, tamper = false, thr
   submitted = []; posted = [];
   route(host(missing), host(missing));
   const w = new Wallet(memoryStore());
-  await w.create("seal-proof-pw");
+  await w.importKey(generate().privkey, "seal-proof-pw");
   const r = await w.sealClaim({ domain: "csd:sealed", claim: "the claim" });
   assert.equal(r.ok, true, String(r.error));
   const commit = blockTxOf(submitted[0]);
@@ -100,7 +101,7 @@ try {
     submitted = []; posted = [];
     route(host(missing), host(missing));
     const w = new Wallet(memoryStore());
-    await w.create("seal-proof-pw");
+    await w.importKey(generate().privkey, "seal-proof-pw");
     const r = await w.cairnPost({ domain: "csd:apps", title: "a post", body: "text", fee: 25_000_000 });
     assert.equal(r.ok, true, String(r.error));
     await new Promise((res) => setTimeout(res, 300));   // cairnPost's own flush, not awaited, ends on "not mined"
@@ -215,7 +216,7 @@ try {
     const PAGE_WIN = { id: "cairnwallettestid", url: "chrome-extension://x/approve.html", tab: { id: 1 } };
     const popup = (method, ...args) => new Promise((res) => chrome.listener({ kind: "popup", method, args }, PAGE_WIN, res));
     const call = async (method, ...args) => { const r = await popup(method, ...args); assert.equal(r.ok, true, `${method}: ${r.error}`); return r.result; };
-    const me = (await call("create", "seal-proof-pw-bg")).addr;
+    const me = (await call("import", generate().privkey, "seal-proof-pw-bg")).addr;
     assert.ok(me);
     const sealed = await call("sealClaim", { domain: "csd:sealed", claim: "the claim" });
     assert.equal(sealed.ok, true, String(sealed.error));

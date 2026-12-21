@@ -49,7 +49,7 @@ const sends = [], transfers = [], renews = [], posts = [], seals = [];
 let confirmGate = null, confirmAddr = ALICE, resolveGate = null, sendGate = null, active = 0;
 const h = {
   status: () => ({ hasVault: true, unlocked: true, addr: active ? OTHER : ME, accounts: [{ label: "A1", addr: ME }, { label: "A2", addr: OTHER }], active, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
-  switchAccount: (i) => { active = i; return true; },
+  switchAccount: (to) => { active = to === OTHER ? 1 : 0; return true; },
   // the second account's balance read does not answer in these tests
   balance: () => (active ? new Promise(() => { /* never answers */ }) : { confirmed: 100e8, utxos: [] }),
   pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
@@ -91,7 +91,7 @@ console.log("A. two clicks on the CSD Confirm");
   const before = sends.length;
   await Promise.all([byId("btn-send-confirm").click(), byId("btn-send-confirm").click()]); await flush(40);
   check(`A1 two clicks send once (${sends.length - before})`, sends.length - before === 1);
-  check(`A2 honest: the one send is the reviewed send, production call shape (${JSON.stringify(sends.at(-1))})`, JSON.stringify(sends.at(-1)) === JSON.stringify([EXTERNAL, 1e8, 1_000_000, ME]));
+  check(`A2 honest: the one send is the reviewed send, production call shape (${JSON.stringify(sends.at(-1))})`, JSON.stringify(sends.at(-1)) === JSON.stringify([EXTERNAL, 1e8, 1_000_000, ME, undefined, 1_000_000]));
 }
 
 console.log("B. a throw in the success path's display code");
@@ -135,7 +135,7 @@ console.log("D. Back during the CSD name re-check");
   check(`D1 Back during the re-check sends nothing (${sends.length - before}, "${text()}")`, sends.length - before === 0 && text() === GONE);
   await csdReview("alice.csd");
   await byId("btn-send-confirm").click(); await flush(40);
-  check(`D2 honest: a name send left alone sends once to the reviewed address (${JSON.stringify(sends.at(-1))})`, sends.length - before === 1 && JSON.stringify(sends.at(-1)) === JSON.stringify([ALICE, 1e8, 1_000_000, ME, "alice"]));
+  check(`D2 honest: a name send left alone sends once to the reviewed address (${JSON.stringify(sends.at(-1))})`, sends.length - before === 1 && JSON.stringify(sends.at(-1)) === JSON.stringify([ALICE, 1e8, 1_000_000, ME, "alice", 1_000_000]));
 }
 
 console.log("E. two clicks on the token Confirm");
@@ -183,7 +183,7 @@ console.log("H. a Confirm overtaken during its re-check by a later Confirm that 
   const sent = text();
   release(); await p1; await flush(40);
   check(`H1 the later Confirm's outcome stays on screen ("${text().slice(0, 60)}")`, /^Sent 1 CSD/.test(text()) && text() === sent && !/Nothing was sent/.test(text()));
-  check(`H2 honest: one send, the later review's (${sends.length - before}, ${JSON.stringify(sends.at(-1))})`, sends.length - before === 1 && JSON.stringify(sends.at(-1)) === JSON.stringify([EXTERNAL, 1e8, 1_000_000, ME]));
+  check(`H2 honest: one send, the later review's (${sends.length - before}, ${JSON.stringify(sends.at(-1))})`, sends.length - before === 1 && JSON.stringify(sends.at(-1)) === JSON.stringify([EXTERNAL, 1e8, 1_000_000, ME, undefined, 1_000_000]));
 }
 {
   // H3: the overtaken Confirm answers while the later one is still in its own re-check (nothing written yet)

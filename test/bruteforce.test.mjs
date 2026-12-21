@@ -1,8 +1,10 @@
 // BRUTE-UNLOCK coverage: the password-gated paths lock out after repeated failures WHEN a session store
 // is present (extension), and are completely inert without one (tests/Node) so correct usage is never
 // gated. Run: tsx test/bruteforce.test.mjs
+import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const PW = "correct-horse-battery";
 let failed = 0;

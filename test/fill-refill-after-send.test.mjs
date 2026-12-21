@@ -53,6 +53,7 @@ import {
   epochOf, TREASURY_ADDR, V29_HEIGHT, DEPLOY_FEE, SCORE_FILL,
 } from "../src/vendor/cairnx-spv.js";
 import { PRIV, eventMaker, S as SELLER_F, recordAnswer, body } from "./helpers/fillworld.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("a fill asked again after the first was sent does not pay twice:");
 const T = TREASURY_ADDR.toLowerCase();
@@ -273,7 +274,7 @@ async function fclaimWallet(pw, store = memoryStore()) {
 // ── 3. The token lane is unchanged: no history read, a second fill signs as before ──────────────────────
 {
   const w = new Wallet(memoryStore());
-  await w.create("refill-token-pw-1");
+  await w.importKey(generate().privkey, "refill-token-pw-1");
   const OID = "0x" + "7c".repeat(32), SELLER = "0x" + "cd".repeat(20);
   w.provenPaytoForTest = () => ({ payto: SELLER, seller: SELLER, expiresEpoch: 9e15, height: 47_000, terms: { height: 47_000, feeBps: 150, value: undefined, taker: undefined, bid: undefined, giveTicker: "AAA", giveAmount: "10", giveName: undefined, wantType: "token", wantTicker: "PAY", wantAmount: "7" } });
   const offer = { id: OID, seller: SELLER, give: { ticker: "AAA", amount: "10" }, want: { ticker: "PAY", amount: "7" }, status: "open", expiresEpoch: 9e15, height: 47_000, feeBps: 150 };

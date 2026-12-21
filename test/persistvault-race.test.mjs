@@ -7,8 +7,10 @@
 // MUTATION CONTRACT: fails on the pre-fix persistVault (the K-less write lands last -> key lost);
 // passes once persistVault is serialized behind a promise chain and the mirror is captured from the
 // same pre-await snapshot as the sealed doc.
+import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -60,7 +62,7 @@ console.log("persistVault race — a concurrent add∥import must not drop the i
   await w.lock();
   await w.unlock(PW);
   const st = await w.status();
-  const inVault = st.accounts.some((a) => a.addr.toLowerCase() === kAddr && a.imported);
+  const inVault = st.accounts.some((a) => a.addr.toLowerCase() === kAddr && a.holds.old === "key");
   check("the imported key survives in the re-opened vault (stale write did not clobber it)", inVault);
   check("the vault holds all three accounts after the race", st.accounts.length === 3);
   // vault<->mirror coherence: the cleartext mirror the UI reads matches the sealed set

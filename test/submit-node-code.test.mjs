@@ -20,6 +20,7 @@ import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("=== the node's code on a submit answer ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -56,7 +57,7 @@ globalThis.fetch = async (url, init) => {
 async function sendWith(p) {
   plan = p; submits = [];
   const w = new Wallet(memoryStore());
-  await w.create("super-secret-pw");
+  await w.importKey(generate().privkey, "super-secret-pw");
   setUserHost(p.user ? USER : null, p.first === true);
   const r = await w.send(RCPT, 1e8, 1e6);
   setUserHost(null);

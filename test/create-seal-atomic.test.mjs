@@ -6,13 +6,15 @@
 // store write after a good seal.
 //   RED-FIRST: restore the `this.accts = [a]` assignment before `await this.sealFresh(...)` in create()
 //   (the 0.2.73 shape) and case (1) fails: status() reads unlocked with an address and no vault.
-//   PAIRED HONEST PATH: (4) the production call shapes (background runPopupMethod passes create(pw),
+//   PAIRED HONEST PATH: (4) the production call shapes (the popup's table passes create(pw),
 //   restore(phrase, pw), import(priv, pw)) with a valid password unlock, store the vault, and the stored
 //   vault reopens to the same address after lock and unlock.
 //
 // Run: node --import tsx test/create-seal-atomic.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
 import { Wallet } from "../src/core/wallet.js";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const SHORT = "seven77";
 const PW = "correct horse battery staple";
@@ -96,8 +98,16 @@ for (const [name, run] of flows) {
   assert.equal(s.addr, r.addr, `(4) ${name}: the active address is the returned one`);
   assert.equal(s.hasVault, true, `(4) ${name}: the vault is stored`);
   assert.equal(s.hasMnemonic, name !== "importKey", `(4) ${name}: seed phrase held only for HD wallets`);
-  assert.deepEqual(st.raw.get("wallets"), [{ addr: r.addr, label: "Account 1", imported: name === "importKey" ? true : undefined }], `(4) ${name}: the cleartext mirror lists the account`);
-  assert.equal(st.raw.get("active"), 0);
+  // An imported key is its own (`own`); the words' account is their first (`first`), which "Remove" only takes off the list.
+  // Create's account is a new-form address of its words (no old key), and the vault keeps the words' first account
+  // with an old key beside it (vault.ts create).
+  const kind = name === "importKey" ? { own: true } : { first: true };
+  const old = (a) => ({ addr: a, label: "Account 1", holds: { old: name === "importKey" ? "key" : "words", guarded: name === "importKey" }, ...kind });
+  const mirror = st.raw.get("wallets");
+  if (name === "create") assert.deepEqual(mirror?.[1], { addr: r.addr, label: "Account 1", holds: { old: null, guarded: false } }, `(4) ${name}: the cleartext mirror lists the account`);
+  else assert.deepEqual(mirror, [old(r.addr)], `(4) ${name}: the cleartext mirror lists the account`);
+  if (name === "create") assert.deepEqual(mirror[0], old(mirror[0].addr), `(4) ${name}: the mirror keeps the words' first old account beside it`);
+  assert.equal(st.raw.get("active"), name === "create" ? 1 : 0);
   await w.lock();
   await w.unlock(PW);
   assert.equal((await w.status()).addr, r.addr, `(4) ${name}: the stored vault reopens to the same address`);

@@ -139,7 +139,7 @@ installBridge(h);
 globalThis.fetch = async () => ({ status: 200, ok: true, json: async () => ({ owner: ME, addr: EXT, pending: false }) });
 let tick = null;
 const realSetInterval = globalThis.setInterval;
-globalThis.setInterval = (fn) => { tick = fn; return 0; };
+globalThis.setInterval = (fn, ms) => { if (ms === 1200) tick = fn; return 0; };   // the poll; the look at the place is not run
 const fillReq = (id, proposalId) => ({ id, method: "fillOffer", origin: "https://cairn-substrate.com", params: { proposalId, score: 100, confidence: 100, fee: 5_000_000, outputs: [{ to: SELLER, value: 223024798 }, { to: "0x6b09ce74e6070ebc982ab0fb793a211c4d24f016", value: 2955594 }] } });
 state.pending = [fillReq("f1", RES)];
 await import("../src/popup/approve.ts");

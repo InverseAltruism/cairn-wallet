@@ -32,7 +32,6 @@ declare const __WALLET_VERSION__: string; // package.json version, stamped by bu
     version: __WALLET_VERSION__,
     connect: () => req("connect"),
     getAddress: () => req("getAddress"),
-    signIn: () => req("signin"),
     signInWithCsd: (p: any) => req("signinWithCsd", p),
     // Per-origin permissions (EIP-2255-style). getPermissions/revokePermissions are origin-scoped reads/
     // self-revoke (silent); requestPermissions prompts (grants address visibility) like connect.
@@ -43,9 +42,9 @@ declare const __WALLET_VERSION__: string; // package.json version, stamped by bu
     // to removeListener. Cairn emits accountsChanged([]) on lock/account-switch/revoke (never a new addr).
     on: (event: string, handler: (d: any) => void) => { (handlers[event] ||= new Set()).add(handler); },
     removeListener: (event: string, handler: (d: any) => void) => { handlers[event]?.delete(handler); },
-    // signIn stays callable (and refused off the first-party site) but is not advertised: it posts to the API's legacy
-    // /auth/nonce, which the Cairn API no longer serves, so against that API it succeeds from no origin.
-    getCapabilities: () => Promise.resolve({ version: __WALLET_VERSION__, siwc: "1", discovery: "csd", events: ["accountsChanged", "disconnect"], methods: ["connect", "getAddress", "signInWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "send", "fillOffer", "sealClaim", "revealClaim"] }),
+    // siwcNewKey: signInWithCsd takes `newKey: true` and then answers in the new form (`pub32`, `sig`) for an account
+    // whose key is the new one; without it, today's form.
+    getCapabilities: () => Promise.resolve({ version: __WALLET_VERSION__, siwc: "1", siwcNewKey: true, discovery: "csd", events: ["accountsChanged", "disconnect"], methods: ["connect", "getAddress", "signInWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "send", "fillOffer", "sealClaim", "revealClaim"] }),
     propose: (p: any) => req("propose", p),
     attest: (p: any) => req("attest", p),
     // Plain CSD transfer. ALWAYS routes through the wallet's approval popup, which

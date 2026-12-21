@@ -54,7 +54,8 @@ export function installFakeDom({ autoCreate = false } = {}) {
         const attrs = {};
         for (const a of t[2].matchAll(ATTR)) attrs[a[1]] = a[2] ?? "";
         if (!(`data-${m[1]}` in attrs)) continue;
-        const el = new El(); el.dataset[key] = attrs[`data-${m[1]}`];
+        const el = new El();
+        for (const [k, v] of Object.entries(attrs)) if (k.startsWith("data-")) el.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
         out.push(el);
       }
       return (this._qsa[sel] = out);
@@ -69,13 +70,13 @@ export function installFakeDom({ autoCreate = false } = {}) {
     if (!el && autoCreate) { el = new El(id); registry.set(id, el); }
     return el ?? null;
   };
-  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), addEventListener: () => undefined };
+  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), hasFocus: () => true, addEventListener: () => undefined };
   // approve.ts observes the request for its "more below" line; layout is not modelled here, so the observers never fire
   // (test/approve-layout-chrome.test.mjs measures the line in Chrome)
   class Unobserved { observe() { /* never fires */ } disconnect() { /* nothing to stop */ } }
   globalThis.MutationObserver = Unobserved;
   globalThis.ResizeObserver = Unobserved;
-  globalThis.window = { close: () => undefined };
+  globalThis.window = { close: () => undefined, addEventListener: () => undefined };
   globalThis.matchMedia = () => ({ matches: true });
   // no tokens: motion reads none (tokenMs is null), so no tween or delay runs
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });

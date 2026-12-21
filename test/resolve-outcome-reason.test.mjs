@@ -20,6 +20,7 @@ import { mkCoin, txReply } from "./_coin.js";
 import { B, BACKUP_RPC, DEFAULT_API, DEFAULT_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("the approval window reads a page's send from the real background:");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -62,7 +63,7 @@ globalThis.fetch = async (url) => {
 await import("../src/background.ts");
 const popup = (method, ...args) => new Promise((res) => chrome.listener({ kind: "popup", method, args }, { id: "cairnwallettestid", url: "chrome-extension://x/approve.html" }, res));
 const ORIGIN = "https://dapp.example";
-const ME = String((await popup("create", "pw-resolve-outcome-reason")).result?.addr ?? (await popup("status")).result.addr);
+const ME = String((await popup("import", generate().privkey, "pw-resolve-outcome-reason")).result?.addr ?? (await popup("status")).result.addr);
 
 // A page's send, approved in the window as approve.ts does it (the displayed signer is the active account).
 async function pageSend(p, fee = 1_000_000) {

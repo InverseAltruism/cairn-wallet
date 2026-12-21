@@ -6,6 +6,7 @@
 import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, isNewSigArea, feeFromSources, txid as ctxid, strippedTx, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
 import { hexToBytes } from "@noble/hashes/utils";
 import { RELEASE_PAIR } from "./forkrules.js";
+import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 
 // The all-zeros coinbase outpoint (consensus): a coinbase tx is never a signed cairnx record, so a record whose
 // authenticating input looks like one has no prevout owner to bind against. Kept local because the vendored
@@ -446,6 +447,17 @@ export interface InclusionReader extends BlockReader {
   prepare(height: number): Promise<{ verifiedTip: number }>;
 }
 
+/** The bound body of the block at `height` of the light client's verified chain, with the signers of `records` bound;
+ *  null when the headers do not reach `height` or the body cannot be read or bound. */
+async function verifiedBind(src: InclusionReader, height: number, records: readonly string[] = []): Promise<Extract<BlockBind, { ok: true }> | null> {
+  if (!Number.isSafeInteger(height) || height <= 0) return null;
+  try {
+    if (!((await src.prepare(height)).verifiedTip >= height)) return null;
+    const b = await bindBlock(src, height, records);
+    return b.ok ? b : null;
+  } catch { return null; }
+}
+
 /**
  * Whether the block at `height` of the light client's verified chain holds `txid`: true only when its bound body
  * lists it. Headers that do not reach `height`, a body that cannot be read or bound, and a body that binds without it
@@ -454,10 +466,21 @@ export interface InclusionReader extends BlockReader {
  * maybe row another host calls mined, claims.ts before a seal's secret is published).
  */
 export async function txidInBlock(src: InclusionReader, txid: string, height: number): Promise<boolean> {
-  if (!Number.isSafeInteger(height) || height <= 0) return false;
-  try {
-    if (!((await src.prepare(height)).verifiedTip >= height)) return false;
-    const b = await bindBlock(src, height);
-    return b.ok && b.ids.some((id) => String(id).toLowerCase() === String(txid).toLowerCase());
-  } catch { return false; }
+  const b = await verifiedBind(src, height);
+  return b !== null && b.ids.some((id) => String(id).toLowerCase() === String(txid).toLowerCase());
+}
+
+/**
+ * Whether the block at `height` of the light client's verified chain holds, at `txid`, `addr`'s key record `own`: as
+ * txidInBlock, and the transaction there is that record (keyrecord.ts isOwnKeyRecord: K in its locktime, the
+ * commitment in its payload) and its author, bound to the coin it spends (bindSigner), is `addr`. A txid alone proves
+ * only that some transaction was mined, not that the address handed itself to this key (upgrade.ts). It proves the
+ * record mined, not that it is the record that counts: below H an address's first record counts and a later one binds
+ * nothing.
+ */
+export async function keyRecordInBlock(src: InclusionReader, txid: string, height: number, addr: string, own: OwnKeyRecord): Promise<boolean> {
+  const id = String(txid).toLowerCase(), b = await verifiedBind(src, height, [id]), pos = b?.at.get(id);
+  const tx = pos === undefined ? undefined : b?.rebuilt[pos], signer = b?.signers.get(id);
+  if (!tx || !isOwnKeyRecord(tx, own)) return false; // MUTATE_RECORD_CONTENT
+  return signer?.ok === true && signer.signer.toLowerCase() === addr.toLowerCase(); // MUTATE_RECORD_SIGNER
 }

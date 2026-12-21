@@ -4,7 +4,6 @@ import { escapeHtml } from "./clearsign.js";
 import { enterOnce } from "./motion.js";
 import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
-import { clearAgain } from "./popup-again.js";
 import { curAddr, siteApi, bindView, viewCurrent, nextAccountGen, nextListGen, knownNames } from "./popup-state.js";
 import { dropStaleView, openPanel } from "./popup-panels.js";
 import { paintAvatar, resetBalanceView, supersedeBalance } from "./popup-balance.js";
@@ -58,7 +57,7 @@ let assetsSeq = 0;
 const LIST_LOADING = `<div class="skeleton-row"></div><div class="skeleton-row"></div>`;
 // At the start of a switch: nothing drawn for the old account stays clickable, and its in-flight reads do not paint.
 export function invalidateAccountViews() {
-  nextAccountGen(); assetsSeq++; supersedeBalance(); clearAgain();
+  nextAccountGen(); assetsSeq++; supersedeBalance();
   setIdentity(null);   // the previous account's name must not sit over the new address while its read is in flight
   nameDetails = new Map(); ndOpen = null;
   const el = $("assets") as HTMLElement;

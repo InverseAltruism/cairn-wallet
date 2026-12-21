@@ -18,3 +18,5 @@ cairn-wallet-store.zip.sha256
 cairn-wallet-store-*.zip
 cairn-wallet-store-*.zip.sha256
 .claude/
+dist-test/
+cairn-wallet-test-*

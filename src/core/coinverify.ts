@@ -18,11 +18,6 @@ export type SpendAt = { readonly next: number | null; readonly h: number | null 
 export const NO_H: SpendAt = { next: null, h: null };
 /** Whether the rules from H bind a transaction built at `at`: H named and its next block at or above H (csd-tx rulesAt). */
 export const fromH = (at: SpendAt): boolean => at.h !== null && at.next !== null && at.next >= at.h;
-/** A payment signed in the form before H is kept for signing again only when its next block was within this many
- *  blocks below H (H - 30 to H - 1): a payment signed at the boundary and not mined before H (node.ts signAgain). */
-export const AGAIN_KEEP_BLOCKS = 30;
-/** A kept payment is offered while the tip is below H plus this many blocks (about a day); from there it is dropped. */
-export const AGAIN_OFFER_BLOCKS = 720;
 /** `at` as csd-tx's BuildAt, for its rules by height (settleChange, soleOutputFloor). */
 export const buildAtOf = (at: SpendAt): { height?: number; pqHeight: number | null } =>
   (at.next === null ? { pqHeight: at.h } : { height: at.next, pqHeight: at.h });
@@ -377,6 +372,12 @@ export type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boo
 // in `needOf` reads the one of the answer returned.
 export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string; reason?: SignRefusal["reason"] }) & { host?: string };
 
+const pick = (listed: any[], need: number, exclude: ReadonlySet<string>, at: SpendAt) => selectInputs(listed, need, exclude, at.next ?? undefined, at.h);
+/** The listed total of the coins selectOnHost's first round takes from `host`'s list `utxos` for `need` at `at`, before
+ *  any is verified; null when they do not cover it. Display only: a review's figures (node.ts sendQuote). */
+export function firstPickTotal(host: string, utxos: any[], need: number, at: SpendAt): number | null {
+  return pick(rewardsMarked(utxos, at), need, sessionExclusions(host, Date.now()), at)?.total ?? null;
+}
 export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H, owner?: string): Promise<Selected> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
@@ -398,7 +399,7 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
   for (let round = 0, rewards = 0; round < MAX_SELECT_ROUNDS; round++) {
     const listed = rewardsMarked(utxos, at);
     if (typeof needOf === "function") need = needOf(listed, exclude, truncated, host, at);
-    const sel = selectInputs(listed, need, exclude, at.next ?? undefined, at.h);
+    const sel = pick(listed, need, exclude, at);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
     const ver = await verifyInputValues(host, sel.inputs, verified, step, owner);
     if (ver.ok && rewardLeftOut(sel.inputs, utxos, exclude, at)) { if (rewards++ < REWARD_ROUNDS) round--; continue; }

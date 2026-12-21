@@ -17,7 +17,7 @@ const ME = "0x" + "7a3f9c21".repeat(5);
 const LONG = "https://cairn-substrate.com.account-verify.evil.example";
 const base = {
   status: { hasVault: true, unlocked: true, addr: ME, active: 0, hasMnemonic: true, rpc: "https://cairn-substrate.com/api/rpc", explorer: "cairn", api: "https://cairn-substrate.com", tradeApi: "https://cairn-substrate.com/trade/api",
-    accounts: [{ addr: ME, label: "Main" }, { addr: "0x" + "c9d8e7f6".repeat(5), label: "Miner key", imported: true }] },
+    accounts: [{ addr: ME, label: "Main" }, { addr: "0x" + "c9d8e7f6".repeat(5), label: "Miner key", holds: { old: "key", guarded: true } }] },
   balance: { confirmed: 128_473_500_000, utxos: [] }, pendingMerge: { pending: false }, prewarmSpv: { ok: true },
   cairnxAssets: { ok: true, balances: {}, names: [], nameDetails: [] }, cairnxTokens: { ok: true, tokens: [] }, history: [],
   connectedSites: [{ origin: LONG, addr: ME, ts: 1 }], rpcList: [], explorerList: [], sealedClaims: [],
@@ -127,6 +127,31 @@ try {
       await page.click("#btn-activity-t");
       const sel = await page.evaluate(() => ["nav-home", "btn-activity-t"].map((id) => document.getElementById(id).getAttribute("aria-selected")).join());
       t.check(`the Activity tab reports itself selected (${sel})`, sel === "false,true");
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // The More menu with and without the upgrade card above the actions: every item lies inside the popup and takes the
+  // click at its centre (the card pushes the actions down, so a menu that only opens downward runs past the foot).
+  for (const card of [true, false]) {
+    const upgradeOffer = { offer: card, open: card, payable: card ? [ME] : [], records: false };
+    const { page, ctx, errors } = await openWalletPage(browser, "popup", { ...base, pending: [], upgradeOffer }, { viewport });
+    try {
+      await page.waitForSelector("#view-main:not([hidden])");
+      await page.waitForTimeout(600);
+      const shown = await page.evaluate(() => !document.getElementById("upgrade-card").hidden);
+      await page.click(".act-more");
+      await page.waitForSelector("#more-menu:popover-open");
+      await page.waitForTimeout(600);
+      const items = await page.evaluate(() => [...document.querySelectorAll("#more-menu button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { text: b.textContent.trim(), inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, hit: hit === b || b.contains(hit) };
+      }));
+      const bad = items.filter((i) => !i.inside || !i.hit).map((i) => `${i.text}${i.inside ? "" : " outside"}${i.hit ? "" : " covered"}`);
+      t.check(`card ${card ? "shown" : "absent"} (${shown}): every More item (${items.length}) is inside the popup and takes the click (${bad.join(", ") || "all"})`, shown === card && items.length === 6 && bad.length === 0);
+      t.check(`card ${card ? "shown" : "absent"}: no page error (${errors.join(" | ") || "none"})`, errors.length === 0);
     } finally {
       await ctx.close();
     }

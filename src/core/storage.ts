@@ -7,12 +7,16 @@ export interface Store {
   bytesInUse?(k: string): Promise<number>;
 }
 
-export const memoryStore = (): Store => {
+/** A store of the wallet's own that can be emptied whole. */
+export interface ClearableStore extends Store { clear(): Promise<void> }
+
+export const memoryStore = (): ClearableStore => {
   const m = new Map<string, any>();
   return {
     async get(k) { return m.has(k) ? structuredClone(m.get(k)) : null; },
     async set(k, v) { m.set(k, structuredClone(v)); },
     async del(k) { m.delete(k); },
+    async clear() { m.clear(); },
   };
 };
 

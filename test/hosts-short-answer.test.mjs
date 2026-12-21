@@ -38,6 +38,7 @@ import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("one host's short answer (balance gates, coin selection):");
 const realNow = Date.now.bind(Date);
@@ -81,7 +82,8 @@ function route(main, backup) {
     return (host === "main" ? main : backup)(u, init);
   };
 }
-const reads = (host) => log.filter((e) => e.host === host && !e.u.endsWith("/tx/submit"));
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const reads = (host) => log.filter((e) => e.host === host && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip"));
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 // slow main: its coin list comes HEDGE_MS + 300 ms after the request, so the second host (asked at HEDGE_MS) answers first
 const SLOW = HEDGE_MS + 300;
@@ -150,7 +152,7 @@ try {
   });
   route(nodeOf([A]), nodeOf([A]));
   w = new Wallet(memoryStore());
-  me = (await w.create("hosts-short-pw")).addr;
+  me = (await w.importKey(generate().privkey, "hosts-short-pw")).addr;
   globalThis.setInterval = () => 0;
   await import("../src/popup/popup.ts");
   await flush(40);
@@ -185,7 +187,7 @@ try {
   }
 
   console.log("3. the coin selection");
-  const wallet = async () => { const x = new Wallet(memoryStore()); await x.create("hosts-short-pw"); return x; };
+  const wallet = async () => { const x = new Wallet(memoryStore()); await x.importKey(generate().privkey, "hosts-short-pw"); return x; };
   const spentFrom = () => submits().map((e) => JSON.parse(e.body).tx.inputs.map((i) => i.prevout.vout));
   {
     nextMinute();

@@ -19,7 +19,9 @@
 //       `/tip` answer that is not a height does not hide a held tip from H - 1.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
-//   (8) the seed is zeroed once the key is found and the secret once the signature is made.
+//   (8) the key is found by the wallet's finder (newkeys.ts NewKeyFinder) from the words and from a saved private key,
+//       and the words' 64-byte seed, and the saved key's bytes, are zeroed by then; the secret is zeroed once the
+//       signature is made.
 //   (9) with H null no tip is read, with H named one.
 //  (10) the kept H in dispute between the hosts is measured like an agreed one: a server's tip decides the form, and
 //       with none a held tip below H - 1 asks first.
@@ -27,12 +29,12 @@
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
 // the merge's selection, its preview or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip
-// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8); the tip read started with H null (9); a disputed H read as no H (10).
+// read through headerSource(), which builds the light client (7); the zeroing in newkeys.ts keyOfPhrase or keyOfSecret removed, or the signer's (8); the tip read started with H null (9); a disputed H read as no H (10).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
-import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { PHRASE, stub, txOf } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -42,6 +44,9 @@ import { spenderOf, signTx } from "../src/core/signer.ts";
 import { sighash } from "../src/core/csdtx.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { zeroedWhile } from "./helpers/zeroed.mjs";
+import { NewKeyFinder } from "../src/core/newkeys.ts";
+import { seedOfWords } from "../src/core/keyforms.ts";
 import { deriveKey, slhTxSigner, parseSigArea, verifyTxDigest, verifyTx, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
@@ -52,11 +57,6 @@ const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const keyOf = (addr, generation) => deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation });
 const commitmentOf = (key) => keyCommitment(hex(key.publicKey)).toLowerCase();
 // The codec Tx of a submitted node-JSON body, for its sighash.
-const txOf = (j) => ({
-  version: j.version, locktime: j.locktime, app: { type: "None" },
-  inputs: j.inputs.map((i) => ({ prevTxid: hex(i.prevout.txid), vout: i.prevout.vout, scriptSig: hex(i.script_sig) })),
-  outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
-});
 
 /** A wallet of PHRASE whose rules name `h` (null: none) and whose light client holds `held`, on a stub at `tipHeight`.
  *  `spv: false` leaves the light client to the wallet's own builder, unbuilt, on a header route as `headers` says. */
@@ -69,6 +69,9 @@ async function walletAt({ h, coins, tipHeight = null, held = null, bound = () =>
   if (spv) w.nameSpvForTest = { heldTip: () => held };
   w.keyBinding = bound;
   const { addr } = await w.restore(PHRASE, "super-secret-pw");
+  // A restore starts the search for the words' accounts, which builds the light client to judge by once its lists are
+  // read: it is stopped before that, so the light client is the spend's alone to build or not.
+  w.searches.stop(); await w.searches.settled(); s.log.length = 0;
   return { w, s, addr };
 }
 const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];
@@ -277,7 +280,7 @@ try {
   {
     const reads = { n: 0 };
     const tip = async () => { reads.n++; return H + 1; };
-    const host = (h) => ({ namedH: () => h, heldTip: () => null, seed: () => null, locked: () => false, binding: () => null });
+    const host = (h) => ({ namedH: () => h, heldTip: () => null, findKey: async () => "none", binding: () => null });
     const off = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(null)).context(tip);
     check(`(9) H null: the old form's context, no tip read (${reads.n} reads)`, off.next === null && off.h === null && reads.n === 0);
     const on = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(H)).context(tip);
@@ -319,15 +322,22 @@ try {
       check(`(10) honest: H agreed, a server at H + 5: the new form at once (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
     }
   }
-  // (8) the seed is zeroed once the key is found, the secret once the signature is made: the same signing signs once
+  // (8) the key found: by the words, their seed zeroed; by a saved private key, its bytes zeroed
   {
-    const seeds = [];
-    const host = { namedH: () => H, heldTip: () => null, seed: () => { const sd = seedOf(PHRASE); seeds.push(sd); return sd; }, binding: () => ({ commitment: c0 }) };
-    const signing = spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
-    check(`(8) the seed the key was found from is zeroed (${seeds.length} read)`, seeds.length === 1 && seeds[0].length === 64 && seeds[0].every((b) => b === 0));
+    const finder = (phrases, secrets) => new NewKeyFinder(() => ({ phrases, secrets, made: {} }), () => undefined);
+    const saved = seedOfWords(PHRASE, { addr: A, generation: 0 });
+    const byWords = await zeroedWhile(() => finder([PHRASE], []).find(A, c0)), bySaved = await zeroedWhile(() => finder([], [saved]).find(A, c0));
+    const is = (z) => (typeof z.out === "string" ? z.out : commitmentOf(z.out) === c0 ? "found" : "another key");
+    check(`(8) found by the words (${is(byWords)}), their 64-byte seed zeroed (${byWords.times(seedOf(PHRASE))})`, is(byWords) === "found" && byWords.times(seedOf(PHRASE)) >= 1);
+    check(`(8) found by the saved private key (${is(bySaved)}), its bytes zeroed (${bySaved.times(hexToBytes(saved))})`, is(bySaved) === "found" && bySaved.times(hexToBytes(saved)) >= 1);
+  }
+  // (8) the secret is zeroed once the signature is made: the same signing signs once
+  {
+    const key = keyOf(A, 0), host = { namedH: () => H, heldTip: () => null, findKey: async () => key, binding: () => ({ commitment: c0 }) };
+    const signing = await spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
     const txAt = (vout) => ({ version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: "0x" + "77".repeat(32), vout, scriptSig: "0x" }], outputs: [{ value: 1e8, scriptPubkey: RCPT }] });
     const first = "code" in signing ? signing : signTx(txAt(0), signing);
-    check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"})`, first === null);
+    check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"}), and the secret is zeroed`, first === null && key.secretKey.every((b) => b === 0));
     const again = "code" in signing ? signing : signTx(txAt(1), signing);
     check(`(8) the same signing again: its secret is zeroed, so it signs nothing (${again?.code ?? "signed"})`, again?.code === "SIGN_FAILED");
   }

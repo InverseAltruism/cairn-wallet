@@ -225,7 +225,8 @@ const n9 = calls.length;
 answer = () => ({ ...HELD });
 await click("btn-approve");
 assert.equal(calls.length, n9 + 1, "(6) the click reached the worker");
-assert.equal(calls[n9][4], undefined, "(6) a click on the caution-less paint carries no acknowledgement");
+// a send's click carries the fee its cost rows show (background.ts shownFeeFor) and nothing else
+assert.deepEqual(calls[n9][4], { requestId: "h1", shownFee: 1_000_000 }, "(6) a click on the caution-less paint carries no acknowledgement of the height");
 // Paired honest path: once the worker answers, the caution is painted and Send anyway carries the acknowledgement.
 handlers.status = realStatus;
 await tick(); await armed();
@@ -233,7 +234,7 @@ assert.deepEqual(labels(), ["Send anyway", "Cancel"], "(6) the caution is painte
 const n10 = calls.length;
 answer = () => { state.pending = []; return { done: true, ok: true, txid: "0x" + "ad".repeat(32) }; };
 await click("btn-approve");
-assert.deepEqual(calls[n10][4], { requestId: "h1", heldHeight: true }, "(6) Send anyway from the caution paint carries the acknowledgement");
+assert.deepEqual(calls[n10][4], { requestId: "h1", heldHeight: true, shownFee: 1_000_000 }, "(6) Send anyway from the caution paint carries the acknowledgement");
 console.log("  ok (6) a caution-less paint after the held-height outcome sends no acknowledgement");
 
 console.log("approve-unconfirmed-dom: 10 passed, 0 failed");

@@ -22,6 +22,7 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("Max: the most one send accepts");
 const RCPT = "0x" + "11".repeat(20);
@@ -51,7 +52,7 @@ function stub({ coins, served, raw = {}, overrides = {}, coinsAfter = null }) {
   };
   return stats;
 }
-async function wallet() { const w = new Wallet(memoryStore()); await w.create("max-sendable-pw-1"); return w; }
+async function wallet() { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "max-sendable-pw-1"); return w; }
 /** Max, then the engine with one base unit more (refused, nothing submitted), then the engine with Max (signed). */
 async function engineAccepts(name, w, stats, overCode) {
   const max = await w.maxSendable(FEE);
@@ -246,6 +247,6 @@ try {
 // Max is popup-only and signs nothing
 const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
 const dapp = /const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/.exec(bg)?.[1] ?? "";
-check("maxSendable is not a dApp method", dapp.length > 0 && !dapp.includes('"maxSendable"') && bg.includes('case "maxSendable": return wallet.maxSendable(args[0]);'));
+check("maxSendable is not a dApp method, and a popup method", dapp.length > 0 && !dapp.includes('"maxSendable"') && Object.hasOwn((await import("../src/popup-methods.ts")).POPUP_METHODS, "maxSendable"));
 
 done("maxsendable");

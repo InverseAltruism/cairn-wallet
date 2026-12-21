@@ -16,24 +16,13 @@
 // imports the shim, or with no shim output.
 // Run: node test/slh-isolation-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to temporary folders,
 // removed at the end)
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
+import { treeCopy } from "./helpers/treecopy.mjs";
 
 const { check, done } = checker("=== build.mjs keeps the signer's code out of the popup and approval pages ===");
-const ROOT = join(import.meta.dirname, "..");
-// The copies this file made, removed at the end and on exit: the node_modules link first, so the removal of a copy
-// never reaches the real folder.
-const made = [];
-process.on("exit", () => {
-  for (const dir of made) {
-    if (!existsSync(dir)) continue;
-    unlinkSync(join(dir, "node_modules"));
-    rmSync(dir, { recursive: true });
-  }
-});
 // The import line for `page`: the vendored bundle by a path relative to it, or a package by name; static, or a dynamic
 // import() whose module is kept.
 function plant(page, { from = "vendor", dynamic = false, name = from === "@noble/post-quantum/slh-dsa.js" ? "slh_dsa_sha2_128s" : "slhKeygen" } = {}) {
@@ -45,11 +34,7 @@ function plant(page, { from = "vendor", dynamic = false, name = from === "@noble
 // A copy of the tree with `plants` ([file, line]) appended, and `edits` ([file, from, to]) replaced, built as build.mjs
 // builds it.
 function buildWith(plants, edits = []) {
-  const dir = mkdtempSync(join(tmpdir(), "slh-iso-"));
-  made.push(dir);
-  for (const f of ["src", "public", "scripts"]) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
-  for (const f of ["build.mjs", "package.json"]) cpSync(join(ROOT, f), join(dir, f));
-  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+  const dir = treeCopy("slh-iso-");
   for (const [file, line] of plants) appendFileSync(join(dir, file), line);
   for (const [file, from, to] of edits) {
     const text = readFileSync(join(dir, file), "utf8");
@@ -93,9 +78,9 @@ const r3 = buildWith([["src/core/wallet.ts", plant("src/core/wallet.ts")], ["src
 check(`popup-bridge.ts hoisted into a shared chunk while wallet.ts imports the bundle: the edge no longer leaves popup.js and the walk refuses it (${said(r3)})`, r3.code === 1 && /✗ build aborted: src\/vendor\/csd-slh\.js is in dist\/\S+, which dist\/popup\.js loads through its imports/.test(r3.out));
 
 // The honest shapes: the background, and wallet.ts as the signer will import it.
-const OK = "✓ signer isolation: no csd-slh code in popup.js, approve.js or an output they import";
+const OK = "✓ signer isolation: no csd-slh code in popup.js, approve.js, upgrade.js or an output they import";
 const bg = buildWith([["src/background.ts", plant("src/background.ts")]]);
 check(`honest path: src/background.ts importing csd-slh builds (${said(bg)}) and background.js carries its FIPS 205 transaction context`, bg.code === 0 && bg.out.includes(OK) && bg.read("background.js").includes("csd/tx/v1"));
 const wallet = buildWith([["src/core/wallet.ts", plant("src/core/wallet.ts")]]);
-check(`honest path: src/core/wallet.ts importing csd-slh builds (${said(wallet)}); background.js and the Wallet's chunk wallet.js carry it, popup.js, chunk.js, devshim.js and approve.js do not`, wallet.code === 0 && wallet.out.includes(OK) && wallet.read("background.js").includes("csd/tx/v1") && wallet.read("wallet.js").includes("csd/tx/v1") && !["popup.js", "chunk.js", "devshim.js", "approve.js"].some((f) => wallet.read(f).includes("csd/tx/v1")));
+check(`honest path: src/core/wallet.ts importing csd-slh builds (${said(wallet)}); background.js and the Wallet's chunk wallet.js carry it, popup.js, chunk.js, devshim.js, approve.js and upgrade.js do not`, wallet.code === 0 && wallet.out.includes(OK) && wallet.read("background.js").includes("csd/tx/v1") && wallet.read("wallet.js").includes("csd/tx/v1") && !["popup.js", "chunk.js", "devshim.js", "approve.js", "upgrade.js"].some((f) => wallet.read(f).includes("csd/tx/v1")));
 done("slh-isolation-tripwire");

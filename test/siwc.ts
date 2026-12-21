@@ -2,6 +2,7 @@
 // @inversealtruism/csd-siwc (pinned message + digest computed from that package), (2) sign/verify
 // round-trips, (3) the digest is disjoint from the tx sighash + legacy login digest, and
 // (4) wallet.signInWithCsd() binds the attested origin and enforces domain/uri/nonce.
+import "./helpers/backup-host.mjs";
 import { buildSiwcMessage, siwcDigest, CSD_CHAIN_MAINNET, originToDomain, type SiwcFields } from "../src/core/siwc.js";
 import { signSighash, loginDigest, serialize, sighash as txSighash, type Tx } from "../src/core/csdtx.js";
 import { verifyDigest } from "../src/vendor/cairnx-spv.js";
@@ -10,6 +11,9 @@ import { memoryStore } from "../src/core/storage.js";
 import { describe, costBlock, debitOf } from "../src/popup/clearsign.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { utf8ToBytes, bytesToHex, concatBytes } from "@noble/hashes/utils";
+import { generate } from "../src/core/account.js";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+(globalThis as any).fetch = async () => new Response("{}", { status: 503 });
 
 declare const process: { exit(code: number): void };
 declare const Buffer: any;
@@ -51,9 +55,11 @@ async function main() {
 
   console.log("=== wallet.signInWithCsd binds the attested origin ===");
   const w = new Wallet(memoryStore());
-  await w.create("correct horse battery staple");
+  await w.importKey(generate().privkey, "correct horse battery staple");
   const addr = (await w.status()).addr!;
-  const r = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");
+  const r0 = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");
+  if (!("pub33" in r0)) throw new Error("setup: an account with its old key signs the old form: " + JSON.stringify(r0));
+  const r = r0;
   check("returns the active account", r.account === addr);
   check("signature verifies over the returned message digest", verifyDigest(r.sig64, r.pub33, siwcDigest(r.message)));
   check("message binds the requesting site's domain (from origin)", r.message.startsWith("casino.example wants you to sign in with your Compute Substrate account:\n"));
@@ -71,7 +77,7 @@ async function main() {
   console.log("=== clear-sign rendering (the audience is shown, no funds move) ===");
   const req = { method: "signinWithCsd", origin: "https://casino.example", params: { nonce: "abc123def456", statement: "Sign in to CSD Casino.", expirationSecs: 600 } };
   const desc = describe(req);
-  check("describe shows the audience site", desc.includes("Sign in to") && desc.includes("casino.example"));
+  check("describe shows the audience site", desc.includes("Sign a sign-in message for casino.example"));
   check("describe states no funds move", desc.includes("No transaction, no funds move"));
   check("describe surfaces the statement", desc.includes("Sign in to CSD Casino."));
   check("debitOf is 0 for signinWithCsd", debitOf(req) === 0);

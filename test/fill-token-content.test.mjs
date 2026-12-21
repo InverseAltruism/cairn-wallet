@@ -16,6 +16,7 @@ import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -49,7 +50,7 @@ function mkStub({ offerReply }) {
   return stats;
 }
 
-async function freshWallet(pw, proven = TRUE_PROVEN) { const w = new Wallet(memoryStore()); await w.create(pw); w.provenPaytoForTest = proven; return w; }
+async function freshWallet(pw, proven = TRUE_PROVEN) { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, pw); w.provenPaytoForTest = proven; return w; }
 // Fill a served token offer; the merkle-proven terms are always the HONEST ones (TRUE_PROVEN).
 // The quote the approval window would DISPLAY for a served offer (0.2.71: the signer requires it).
 function quoteFor(o) {

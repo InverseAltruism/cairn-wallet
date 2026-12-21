@@ -17,7 +17,7 @@ export let namedH: number | null = null;   // the fork height the wallet names (
 // via openPanel, so dropping all three is always equivalent to dropping the one that was armed.
 export const reviewState: {
   reviewed: { to: string; base: string; ticker: string; decimals: number; name?: string | null; verified?: boolean; lapseShown?: boolean; signer?: string | null; check?: NameCheck | null } | null;
-  reviewedSend: { to: string; amt: number; name?: string | null; verified?: boolean; lapseShown?: boolean; signer?: string | null; check?: NameCheck | null } | null;
+  reviewedSend: { to: string; amt: number; fee: number; shown?: number; name?: string | null; verified?: boolean; lapseShown?: boolean; signer?: string | null; check?: NameCheck | null } | null;
   reviewedNameAct: { kind: "renew" | "primary"; name: string; total: number; fee: number; signer?: string | null; ackOtherOwner?: boolean } | null;
 } = { reviewed: null, reviewedSend: null, reviewedNameAct: null };
 export function dropReviews() { reviewGen++; reviewState.reviewed = null; reviewState.reviewedSend = null; reviewState.reviewedNameAct = null; }

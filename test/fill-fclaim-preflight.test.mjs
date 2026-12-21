@@ -30,6 +30,7 @@ import { proposeTx, attestTx, addrFromPriv, signSighash, buildScriptSig, ctxid, 
 import { mkCoin, txReply } from "./_coin.js";
 import { withWalletMutant } from "./helpers/mutant.mjs";
 import { twoBodyHosts } from "./helpers/bodyhosts.mjs";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -112,7 +113,7 @@ function mkStub({ offerReply, tip = 50_000 }) {
   return stats;
 }
 
-async function freshWallet(pw) { const w = new Wallet(memoryStore()); const { addr } = await w.create(pw); return { w, addr }; }
+async function freshWallet(pw) { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; }
 
 console.log("B6: fclaim-lane fill preflight (verifyFillSpv fund boundary):");
 
@@ -767,7 +768,7 @@ const withGuardRemoved = withWalletMutant;
 
 const mut = await withGuardRemoved("MUTATE_FCLAIM_GUARD", async (mod) => {
   const wm = new mod.Wallet(memoryStore());
-  await wm.create("pw-mutant");
+  await wm.importKey(generate().privkey, "pw-mutant");
   wm.fillSpvIoForTest = (oid, fc, me) => makeIo([...baseFor(), fcFor(fc1, OID, H0 + 3, me), fcFor(fc2, OID, H0 + 5, me)], HOLD_END - 5, me, H0 + 5);
   const s = mkStub({ offerReply: () => ({ ok: true, status: 200, json: async () => servedOffer(fc2, H0 + 5) }) });
   const r = await wm.fillOffer({ proposalId: fc2, outputs });
@@ -782,7 +783,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
   const ATT = "0x" + "a7".repeat(20);
   const mutS = await withGuardRemoved("MUTATE_FCLAIM_SUMS_BIND", async (mod) => {
     const wm = new mod.Wallet(memoryStore());
-    await wm.create("pw-sums-mut");
+    await wm.importKey(generate().privkey, "pw-sums-mut");
     const served = { ...servedOffer(fcH, H0 + 3), want: { value: String(V), payto: ATT } };
     const outs = requiredFillOutputs(served, BigInt(V)).map(({ to, value }) => ({ to, value: Number(value) }));
     wm.fillSpvIoForTest = (oid, fc, me) => makeIo([...baseFor(), fcFor(fcH, OID, H0 + 3, me)], HOLD_END - 5, me, H0 + 3);
@@ -803,7 +804,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
   const takerFor = (me, extra) => ({ id: OID, seller: S, give: { ticker: "AAA", amount: "10" }, want: { value: String(V), payto: S }, status: "open", height: 47_000, feeBps: 150, taker: me, ...extra });
   const mutL = await withGuardRemoved("MUTATE_LEGACY_PAYTO_GUARD", async (mod) => {
     const wm = new mod.Wallet(memoryStore());
-    const { addr } = await wm.create("pw-legacy-payto-mut");
+    const { addr } = await wm.importKey(generate().privkey, "pw-legacy-payto-mut");
     const me = addr.toLowerCase();
     const served = takerFor(me, { want: { value: String(V), payto: ATT_L } });   // REDIRECTED served want.payto (attacker)
     const outs = requiredFillOutputs(served, BigInt(V)).map(({ to, value }) => ({ to, value: Number(value) }));   // built from the redirected need-map

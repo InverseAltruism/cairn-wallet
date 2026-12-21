@@ -95,6 +95,18 @@ function holdWhileOpen(m: HTMLElement) {
 // zero-width controls (WYSIWYS-BIDI-1). A plain 5-char escape lived here until 2026-07-06, so
 // account labels/history were HTML-safe but not bidi-safe, silently weaker than the clear-sign
 // surface. One implementation, one threat model.
+/** One call at a time for a group of buttons: while a press of one of `ids` runs, each is disabled and a further press
+ *  is dropped, so a double click sends one call and the page draws only its answer. */
+export function oneAtATime(ids: readonly string[]): (run: () => Promise<unknown>) => () => Promise<void> {
+  let running = false;
+  return (run) => async () => {
+    if (running) return;
+    running = true;
+    const buttons = ids.map((id) => $(id) as HTMLButtonElement), was = buttons.map((b) => b.disabled);
+    for (const b of buttons) b.disabled = true;
+    try { await run(); } finally { running = false; buttons.forEach((b, i) => { b.disabled = was[i] ?? false; }); }
+  };
+}
 // In-progress status with an animated spinner (for async actions). Never auto-fades: it is
 // always replaced by the outcome message of the action that showed it.
 export function busy(text: string) {

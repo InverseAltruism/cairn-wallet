@@ -11,7 +11,19 @@
 //   gone on one reading, and (6a)-(6c) fail; drop the two-tip rule and (6e) fails at its first tip; treat
 //   an unknown that could not look (no `definite`) as "not mined" and (6h) fails; let a read that could
 //   not look clear gone and (6i) fails; read a cut (`truncated`) mined list as complete and (6t) fails.
-//   PAIRED HONEST PATH: (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
+//   RED-FIRST (answered payment): MUTATE_PAYMENT_INPUTS (no inputs on an answered send's row) or
+//   MUTATE_ANSWERED_NOTICE (inclusionMark null for every answered row) and (9) fails; MUTATE_PAYMENT_YOUNG (read it
+//   from its first tip) and (9)'s read counts fail.
+//   RED-FIRST (a payment taken out after it was seen mined, (10)): MUTATE_LATCH_AT_SIGHT (no watch: confirmed for good at
+//   first sight) or MUTATE_NEVER_UNMINED (a not-mined reading changes nothing) and (10a), (10b) fail; MUTATE_DEEP_AT_ONCE
+//   (deep at once) and (10a) and (10e) fail. PAIRED HONEST PATH: (10c) taken out and included again reads as mined at every
+//   step, (10d) mined and never taken out reads as before at every depth with no status read, (10e) one tip read a
+//   refresh until it lies ten deep and no request after. The watch ends on a reading: the early close on the stored
+//   height alone (a57f85e) fails (10f); paired, (10g) one status read at 15 deep closes it and none follows, and (9)'s
+//   change-less payment, seen mined at 9 deep, takes a second status read at 10 deep. (10i): two readings at one tip
+//   are one (inclusion.ts unminedStep's `<=` made `<` fails it). (10j): a watched payment whose change is in no coin
+//   list is read once a tip (MUTATE_WATCH_READ_EVERY_REFRESH: three reads a tip).
+//   PAIRED HONEST PATH: (9) an answered payment mined in the window shows no notice; (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
 //   with our txid unknown at two tips, shows gone. Calls use the popup's shape: pendingMerge(<the utxos the
 //   balance fetch got>, via, <the host that answered it>), the main host here.
 // Run: node --import tsx test/inclusion-chain.test.mjs   (offline)
@@ -20,9 +32,10 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { confirmedUtxos } from "../src/core/node.ts";
 import { opKey } from "../src/core/coinverify.ts";
-import { inclusionMark } from "../src/core/inclusion.ts";
+import { inclusionMark, unminedStep } from "../src/core/inclusion.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("inclusion of sent transactions, from chain state:");
 const FEE = 1_000_000;
@@ -34,7 +47,7 @@ const op = (c) => opKey(c.txid, c.vout);
 // /tx/:id/status by txid (default pending). `statusRoute: false` models a bare loopback node.
 function mkChain(coins) {
   const c = { tip: 1_000, mined: coins.map((x) => x.coin), held: new Set(), status: new Map(), minedTx: new Map(),
-    absent: new Set(), statusRoute: true, minedRead: true, submit: "maybe", submits: 0, statusReads: 0, minedReads: 0, cut: false };
+    absent: new Set(), statusRoute: true, minedRead: true, submit: "maybe", submits: 0, statusReads: 0, minedReads: 0, tipReads: 0, cut: false };
   c.available = () => c.mined.filter((u) => !c.held.has(op(u)));
   const utxos = (list) => ({ ok: true, status: 200, json: async () => ({ confirmed_balance: list.reduce((s, x) => s + x.value, 0), utxos: list }) });
   c.fetch = async (url) => {
@@ -55,7 +68,7 @@ function mkChain(coins) {
       c.minedReads++;
       return utxos(c.mined);                               // a bare node's own unfiltered /utxos/:addr
     }
-    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: c.tip }) };
+    if (u.endsWith("/tip")) { c.tipReads++; return { ok: true, status: 200, json: async () => ({ height: c.tip }) }; }
     const st = u.match(/\/tx\/(0x[0-9a-f]{64})\/status$/i);
     if (st) {
       c.statusReads++;
@@ -76,13 +89,19 @@ function mkChain(coins) {
     c.mined = c.mined.filter((u) => !inputs.includes(op(u))).concat(outs.map((value, vout) => ({ txid, vout, value, confirmations: 1 })));
     c.status.set(txid, { state: "mined", height: c.tip });
   };
+  // A reorganisation that takes our mined tx out of the chain: its outputs are gone, the coins it spent are back, and no
+  // node holds it (`pool`: one put it back in its pending pool).
+  c.reorgOut = (txid, spent, pool = false) => {
+    c.mined = c.mined.filter((u) => String(u.txid).toLowerCase() !== txid.toLowerCase()).concat(spent);
+    c.status.set(txid, pool ? { state: "pending" } : { state: "unknown", definite: true });
+  };
   return c;
 }
 async function mkWallet(chain, rpc) {
   globalThis.fetch = chain.fetch;
   const store = memoryStore();
   const w = new Wallet(store);
-  const { addr } = await w.create("inclusion-pw");
+  const { addr } = await w.importKey(generate().privkey, "inclusion-pw");
   if (rpc) await w.setRpc(rpc);
   const rows = async () => (await store.get("txHistory:" + addr)) || [];
   const row = async (txid) => (await rows()).find((x) => x.txid === txid);
@@ -376,6 +395,204 @@ try {
     await seed(ids.map((txid) => ({ txid, ts: Date.now(), type: "send", to: TO, amount: 1e8, fee: FEE, maybe: true })));
     await refresh();
     check("(8) ten open rows cost at most 8 status reads in one refresh", chain.statusReads === 8);
+  }
+
+  // ── (9) an answered payment the servers later dropped gets the notice; one mined in the window does not ───
+  {
+    const coins = [mkCoin(501e8), mkCoin(502e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    check("(9) setup: the payment was answered", r.ok === true && (await row(r.txid)).maybe === undefined);
+    chain.pending(r.inputs);
+    await refresh();
+    for (const o of r.inputs) chain.held.delete(o);       // dropped from every pool: its inputs unspent again
+    chain.status.set(r.txid, { state: "unknown", definite: true });
+    await at(chain, 1_009, refresh);
+    check("(9) nine blocks past submit: no notice yet", inclusionMark(await row(r.txid)) === null);
+    await at(chain, 1_010, refresh);
+    const e = await row(r.txid);
+    check(`(9) ten blocks past submit, not mined, its inputs unspent: the notice (stuck ${e.stuck}, gone ${e.gone})`, e.stuck === true && !e.gone && inclusionMark(e) === "stuck");
+    check("(9) ...and nothing was sent again", chain.submits === 1);
+  }
+  {
+    // paired: mined within the window, with change: settled by the coin set, no status read
+    const coins = [mkCoin(511e8), mkCoin(512e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_003;
+    chain.mine(r.txid, r.inputs, [1e8, 512e8 - 1e8 - FEE]);
+    await refresh();
+    await at(chain, 1_012, refresh);
+    const e = await row(r.txid);
+    check(`(9) paired: a payment mined in the window shows no notice (stuck ${e.stuck}, confirmed ${e.confirmed})`, !e.stuck && e.confirmed === true && inclusionMark(e) === null);
+    check(`(9) paired: ...and cost no status read (${chain.statusReads})`, chain.statusReads === 0);
+  }
+  {
+    // paired: a change-less payment mined in the window: one status read at the tenth block settles it
+    const coins = [mkCoin(521e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 521e8 - FEE, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_002;
+    chain.mine(r.txid, r.inputs, []);
+    for (let t = 1_003; t <= 1_012; t++) await at(chain, t, refresh);
+    const e = await row(r.txid);
+    check(`(9) paired: a change-less payment mined in the window shows no notice (stuck ${e.stuck}, confirmed ${e.confirmed})`, !e.stuck && e.confirmed === true && inclusionMark(e) === null);
+    // the second read: seen mined at the tenth block (9 deep), the watch ends on the next block's reading, not on the
+    // tip's advance alone (10f)
+    check(`(9) paired: ...after two status reads, the one that sees it mined and the one at ten deep that ends the watch (${chain.statusReads})`, chain.statusReads === 2);
+  }
+
+  // ── (10) a payment seen mined stays watched until it lies INCLUSION_NOTICE_BLOCKS deep: a reorganisation that takes it
+  // out and does not mine it again turns its row back to an unmined one, which gets the notice; nothing is sent again ──
+  const reorgCase = async (removeAt, { pool = false, mineAgainAt = null } = {}) => {
+    const coins = [mkCoin(601e8), mkCoin(602e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();                                     // in the pool at 1,000: the tip at submit
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, [1e8, 602e8 - 1e8 - FEE]);
+    await refresh();                                     // mined, 1 deep: its change in the coin set settles it
+    const seen = { ...(await row(r.txid)) };
+    const steps = [];
+    for (let t = 1_002; t <= 1_030; t++) {
+      chain.tip = t;
+      if (t === removeAt) chain.reorgOut(r.txid, coins.filter((x) => r.inputs.includes(op(x.coin))).map((x) => x.coin), pool);
+      if (t === mineAgainAt) chain.mine(r.txid, r.inputs, [1e8, 602e8 - 1e8 - FEE]);
+      await refresh();
+      const e = await row(r.txid);
+      steps.push({ t, confirmed: !!e.confirmed, mark: inclusionMark(e) });
+    }
+    return { seen, steps, at: (t) => steps.find((x) => x.t === t), chain, r };
+  };
+  {
+    const { seen, at, chain } = await reorgCase(1_002);
+    check(`(10a) setup: seen mined at 1 deep, confirmed and watched (minedAt ${seen.minedAt})`, seen.confirmed === true && seen.minedAt === 1_001);
+    check(`(10a) taken out 1 block later: one reading is not enough, still confirmed (${JSON.stringify(at(1_002))})`, at(1_002).confirmed === true);
+    check(`(10a) a second reading at a later tip: no longer confirmed, no notice before ten blocks since the send (${JSON.stringify(at(1_003))})`, at(1_003).confirmed === false && at(1_009).mark === null);
+    check(`(10a) ten blocks past the send, not mined: the notice, and it stays (${JSON.stringify([at(1_010), at(1_030)])})`, at(1_010).mark === "stuck" && at(1_030).mark === "stuck" && !at(1_030).confirmed);
+    check(`(10a) ...and nothing was sent again (${chain.submits})`, chain.submits === 1);
+  }
+  {
+    const { at, chain } = await reorgCase(1_006);
+    check(`(10b) taken out at 6 deep: confirmed until the second reading, then the notice (${JSON.stringify([at(1_006), at(1_007), at(1_010)])})`, at(1_006).confirmed && !at(1_007).confirmed && at(1_010).mark === "stuck" && at(1_030).mark === "stuck");
+    check(`(10b) ...nothing sent again (${chain.submits})`, chain.submits === 1);
+  }
+  {
+    const { at } = await reorgCase(1_004, { pool: true, mineAgainAt: 1_005 });
+    check(`(10c) honest: taken out, back in a pool and included again: confirmed at every step, no notice (${JSON.stringify([at(1_004), at(1_005), at(1_030)])})`, [1_004, 1_005, 1_012, 1_030].every((t) => at(t).confirmed && at(t).mark === null));
+  }
+  {
+    // honest: mined and never taken out: read as before at every depth; from 10 deep no request at all
+    const { seen, steps, chain } = await reorgCase(null);
+    check(`(10d) honest: mined and never taken out: confirmed, no mark at every depth (${steps.filter((s) => !s.confirmed || s.mark).length} other)`, seen.confirmed === true && steps.every((s) => s.confirmed && s.mark === null));
+    check(`(10d) honest: no status read, its change in the coin set settles it (${chain.statusReads})`, chain.statusReads === 0);
+  }
+  {
+    // the requests per refresh, counted: a tip read while it lies under ten blocks deep, none from there on
+    const coins = [mkCoin(611e8), mkCoin(612e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, [1e8, 612e8 - 1e8 - FEE]);
+    const tips = [];
+    for (let t = 1_001; t <= 1_030; t++) { chain.tip = t; const before = chain.tipReads + chain.statusReads + chain.minedReads; await refresh(); tips.push(chain.tipReads + chain.statusReads + chain.minedReads - before); }
+    const e = await row(r.txid);
+    check(`(10e) honest: one tip read a refresh from 1 to 10 deep (the one at 10 ends the watch), then none (${tips.join("")})`, tips.slice(0, 10).every((n) => n === 1) && tips.slice(10).every((n) => n === 0) && e.confirmed === true && e.minedAt === undefined);
+  }
+  {
+    // (10f) the watch ends on a reading, not on the tip's advance: taken out at 2 deep while the popup is closed, the
+    // popup next opened 15 and 16 blocks on reads it, twice, and the notice follows
+    const coins = [mkCoin(621e8), mkCoin(622e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, [1e8, 622e8 - 1e8 - FEE]);
+    await refresh();
+    chain.tip = 1_002;
+    chain.reorgOut(r.txid, coins.filter((x) => r.inputs.includes(op(x.coin))).map((x) => x.coin));
+    const looks = [];
+    for (const t of [1_017, 1_018]) { await at(chain, t, refresh); const e = await row(r.txid); looks.push({ t, confirmed: !!e.confirmed, mark: inclusionMark(e) }); }
+    check(`(10f) taken out at 2 deep, the popup next opened at 16 and 17 deep: read, no longer confirmed, the notice (${JSON.stringify(looks)}, ${chain.statusReads} status reads)`, looks[0].confirmed === true && looks[1].confirmed === false && looks[1].mark === "stuck" && chain.statusReads === 2 && chain.submits === 1);
+  }
+  {
+    // (10g) honest: a payment without change that stays mined, first looked at 15 deep: one status read closes it, and
+    // no later refresh reads it again
+    const coins = [mkCoin(631e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 631e8 - FEE, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, []);
+    await at(chain, 1_015, refresh);
+    const first = chain.statusReads;
+    for (let t = 1_016; t <= 1_030; t++) await at(chain, t, refresh);
+    const e = await row(r.txid);
+    check(`(10g) honest: one status read at 15 deep closes the watch, none after (${first}, then ${chain.statusReads}; minedAt ${e.minedAt})`, first === 1 && chain.statusReads === 1 && e.confirmed === true && e.minedAt === undefined && inclusionMark(e) === null);
+  }
+  {
+    // (10i) two refreshes at one tip are one reading: a mined payment without change that the main server wrongly reads
+    // as not mined at one tip stays confirmed, and its next "mined" ends the doubt
+    const coins = [mkCoin(651e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 651e8 - FEE, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, []);
+    await at(chain, 1_010, refresh);                      // seen mined at the tenth block, 10 deep there: one reading closes it
+    check("(10i) a payment first read ten deep is closed by that reading", (await row(r.txid)).minedAt === undefined);
+    const e0 = { type: "send", confirmed: true, minedAt: 1_001 };
+    unminedStep(e0, 1_005);
+    const again = unminedStep(e0, 1_005);
+    check(`(10i) two not-mined readings at one tip are one: still confirmed and watched (${JSON.stringify(e0)}, changed ${again})`, e0.confirmed === true && e0.minedAt === 1_001 && e0.unminedTip === 1_005 && again === false);
+    unminedStep(e0, 1_006);
+    check(`(10i) paired: a second reading at another tip takes confirmed off (${JSON.stringify(e0)})`, e0.confirmed === undefined && e0.minedAt === undefined);
+  }
+  {
+    // (10j) a watched payment whose change is in no coin list (a later payment spends it) is read once a tip, however
+    // often the popup refreshes
+    const coins = [mkCoin(661e8), mkCoin(662e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, [1e8, 662e8 - 1e8 - FEE]);
+    await refresh();
+    // its change spent by a payment still waiting (this model's coin set is every mined coin, the payee's too)
+    for (const v of [0, 1]) chain.held.add(`${r.txid.toLowerCase()}:${v}`);
+    const per = [];
+    for (const t of [1_002, 1_003]) { chain.tip = t; const n0 = chain.statusReads; for (let i = 0; i < 3; i++) await refresh(); per.push(chain.statusReads - n0); }
+    const e = await row(r.txid);
+    check(`(10j) its change in no coin list: one status read a tip over three refreshes each (${per.join(",")}), still confirmed and watched`, per.every((n) => n === 1) && e.confirmed === true && e.minedAt === 1_001);
   }
 } finally { globalThis.fetch = origFetch; }
 

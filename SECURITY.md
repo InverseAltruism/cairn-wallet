@@ -12,8 +12,8 @@ are happy to credit you once it is resolved.
 
 ## How keys are protected
 
-* **Encrypted at rest.** Keys and the recovery phrase are stored only as an AES-256-GCM vault, sealed with a key derived from your password using PBKDF2-SHA256 (600,000 iterations). A wrong password fails authenticated decryption and reveals nothing. The stored iteration count is validated on open, so a tampered vault cannot weaken the key derivation.
-* **In memory only while unlocked.** The decrypted keys and recovery phrase are held in the background service worker's memory. The vault key that decrypts them is also kept in the browser's in-memory session storage (`chrome.storage.session`, closed to web pages as below), so the wallet stays unlocked when Chrome stops an idle service worker. Locking, including the 15-minute idle auto-lock, drops both from memory, and closing the browser empties the session storage. The popup receives the phrase and an account's private key only to show them: when the wallet is created, and when you reveal them with your password.
+* **Encrypted at rest.** Keys and the recovery phrase are stored only as an AES-256-GCM vault, sealed with a key derived from your password using PBKDF2-SHA256 (600,000 iterations). A wrong password fails authenticated decryption and reveals nothing. The stored iteration count is validated on open, so a tampered vault cannot weaken the key derivation. What the wallet knows about new keys (phrases, new private keys, where each account came from) is a second document sealed with the same key, kept in two places: the extension's own IndexedDB database `cairn-wallet-keys`, whose writes are forced to the disk, and `chrome.storage.local`. The first is kept under the vault's salt and is never written over by another wallet's, because it is all that is left of a wallet whose `chrome.storage.local` the browser lost; a reset deletes every one. A removed account's secrets are deleted from both; a computer that loses power in that moment can bring them back from one, sealed as before.
+* **In memory only while unlocked.** The decrypted keys and recovery phrase are held in the background service worker's memory. The vault key that decrypts them is also kept in the browser's in-memory session storage (`chrome.storage.session`, closed to web pages as below), so the wallet stays unlocked when Chrome stops an idle service worker. Locking, including the 15-minute idle auto-lock, drops both from memory, and closing the browser empties the session storage. The wallet's own pages can read that session storage, so while the wallet is unlocked anyone who opens the browser's developer tools on one of them can read the vault key and open everything with it; the password that Reveal key, Recovery phrase and the upgrade's words ask for guards the wallet's screens, not that. Lock the wallet when you leave the computer. The popup receives the phrase and an account's private key only to show them: when the wallet is created, and when you reveal them with your password.
 * **Storage closed to web pages.** At start the service worker restricts both `chrome.storage.local` (the vault ciphertext) and `chrome.storage.session` to the extension's own pages and worker (`TRUSTED_CONTEXTS`), so the content script that runs on web pages cannot read or write them.
 * **Local signing.** The wallet builds each transaction, computes its `CSD_SIG_V1` sighash, and signs it on your device. Only the finished transaction is sent to the node. The wallet never signs a digest handed to it by a server, so a malicious or intercepted RPC cannot redirect funds or change what you approved. The "sign in with CSD" digest is structurally distinct from a transaction sighash, so a hostile site cannot turn a sign-in into a spend.
 * **Deterministic, non-malleable signatures.** secp256k1 with RFC 6979 nonces and low-S enforcement.
@@ -22,7 +22,7 @@ The wallet also declares the `unlimitedStorage` permission. Its chain-checked `.
 verification keeps block headers in the extension's own IndexedDB database (84 bytes per header,
 in 4,096-header chunks), which grows with the chain; without the permission the header store
 would eventually hit the quota and degrade verification. Everything stays local to the device and
-nothing is transmitted; the vault is unaffected. A poisoned store cannot forge verification: a
+nothing is transmitted; the vault and the second sealed document are in stores of their own. A poisoned store cannot forge verification: a
 stored chunk is used only if its headers hash-link to the block hashes built into the release,
 and the headers above the newest built-in hash are re-verified on load (PoW, LWMA difficulty,
 timestamps), so storage tampering can at worst force a re-fetch. The one shortcut: after it has
@@ -50,15 +50,6 @@ wallet drops (a reset, another vault, a changed API or RPC) requests and writes 
 under the next vault's key and no session pin. Whoever holds the unlocked vault (its key is
 in session storage while unlocked) can seal headers of their choice that a later restore trusts;
 that party can already spend.
-
-From a fork height that is named, history rows can be signing input: a payment signed for one of the last 30
-blocks before the upgrade and not mined before it is kept on its row, its coins, recipients and fee, so that the
-main screen can offer to sign it again. That record is read from the wallet's own storage, so whoever can write the
-browser profile can plant one and have the wallet offer it. It is accepted under the same rule as the rest of the
-profile: such a party controls the computer the wallet runs on. The wallet itself keeps only a payment signed for
-those 30 blocks; a planted record is not held to them. What limits a planted record: the offer ends about a day (720
-blocks) after the upgrade, where "Sign again" also refuses, the offer shows every recipient in full with its amount
-and the fee, and nothing is signed without the user's click on "Sign again".
 
 ## What the wallet trusts the RPC for
 
@@ -283,13 +274,12 @@ txid, and a source transaction off the answering host's branch reads as not foun
 A server's own text no longer reaches the screen or a page through a send's result: the result's `error` is the
 wallet's sentence and the popup and approval window show the sentence module's line for the code and reason
 (`src/popup/sentences.ts`; test/submit-answers.test.mjs H6, test/popup-outcome-dom.test.mjs 4f). Nor through the
-other refusals that carried it: the content server's refusal of a reveal, the first-party sign-in check's refusal,
+other refusals that carried it: the content server's refusal of a reveal,
 the second server's note on a denied reservation and the offer service's status string (mapped onto a fixed list of
-words, `src/core/servedtext.ts`); the name service's "via" field is off the send review. The content server's and
-the sign-in check's texts and the second server's note go to the worker's console; the offer status and the "via"
-field are dropped (test/served-text-off-screen.test.mjs). No field of the content server's or the sign-in check's
-answer is copied into the result: a refusal carries the wallet's label and the HTTP status, an accepted sign-in only
-its address and session. What a server serves as data under review (tickers, amounts,
+words, `src/core/servedtext.ts`); the name service's "via" field is off the send review. The content server's
+texts and the second server's note go to the worker's console; the offer status and the "via"
+field are dropped (test/served-text-off-screen.test.mjs). No field of the content server's
+answer is copied into the result: a refusal carries the wallet's label and the HTTP status. What a server serves as data under review (tickers, amounts,
 profile keys) stays on screen, escaped, and the cards say where it comes from.
 
 ### A server the user adds
@@ -617,8 +607,19 @@ double click cannot approve a request the user has not seen. The same floor foll
 request queued while the window is open, a refused second fill of an offer, the toolbar popup's Review): the worker
 asks the window to re-arm and raises it once the window has answered, so a site cannot have the user double-click on
 its page, raise the window with the first click and land the second on Approve. A window that has not answered within
-250 ms (a hung page) is raised anyway. A focus the user gives the window re-arms nothing, so their own click lands at
-once (test/approve-raise-rearm.test.mjs, test/approve-raise-chrome.test.mjs). A refused second fill raises the window
+250 ms (a hung page) is raised anyway. The floor also follows a window that comes back by other means: shown again
+after it was hidden or minimised, resized, or moved (the window looks at its place and size every 100 ms and again when
+Approve is clicked). Another extension can do each of these with no permission at all, and a click right after signs
+nothing (test/approve-raise-rearm.test.mjs, test/approve-return-chrome.test.mjs). It also follows a window that lost
+the focus and gets it back, which is what a window another window covered and then uncovered does without moving: a
+site's own popup window opened over the approval window and closed between the two clicks of a double click leaves both
+buttons off for 700 ms, and the second click signs nothing (test/approve-raise-rearm.test.mjs,
+test/approve-cover-chrome.test.mjs), also when that window took the focus while this one was still loading
+(test/approve-load-focus.test.mjs). A press while the 700 ms run starts them again, so fast clicking that began on a
+site's page does not outlast them (test/approve-raise-rearm.test.mjs). The cost is one click: a user who comes back to the window by clicking Approve
+itself has that click dropped while the window says both buttons wait 700 ms, and clicks again. A window that kept the
+focus and has not moved takes the user's click at once (test/approve-raise-rearm.test.mjs,
+test/approve-raise-chrome.test.mjs, test/approve-cover-chrome.test.mjs). A refused second fill raises the window
 at most once per 5 seconds, whichever site sends it, so a page that repeats one cannot keep Approve and Reject off or
 keep pulling the window forward; what remains is one raise and its 700 ms floor per 5 seconds while it repeats
 (test/approve-raise-refused-bound.test.mjs).
@@ -662,7 +663,7 @@ may read the address without a fresh prompt. This is the **only** silent path, a
 the wallet is unlocked **and the currently-active address is the SAME one the user consented to
 share** (F11): consent is recorded against a specific address, so if the user has since switched
 accounts, the silent path falls through to a fresh approval prompt rather than disclose the new,
-unconsented address. **Every signing / fund-moving action (signin, signinWithCsd, send, fillOffer,
+unconsented address. **Every signing / fund-moving action (signinWithCsd, send, fillOffer,
 propose, attest, sealClaim, revealClaim) ALWAYS opens the clear-signing approval window, every time,
 regardless of connection state.** Being connected never pre-approves a signature (enforced by
 the fast-path guard in `background.ts` + the positive whitelist in `resolvePending`; proven by
@@ -693,8 +694,8 @@ hid every request behind it; a seeded fuzz now finds no request that passes thes
 before it paints, is shown as one it could not show, with Approve off and Reject live after the 700 ms floor, also
 when it comes back to the head of the queue after another request's paint (test/approve-paint-throw-dom.test.mjs,
 test/approve-paint-throw-preread-dom.test.mjs, test/approve-paint-throw-requeue-dom.test.mjs). What stays after
-approval, beside the lock and account-change refusals: on every request that spends, the 10% fee cap and the
-balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
+approval, beside the lock and account-change refusals: on every request that spends, the fee cap (the larger of 1 CSD
+and 10% of the coins it spends, at most 100 CSD) and the balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
 or URI, an all-zero payload hash), refused by the node at submit with nothing spent, because the wallet does not
 re-declare consensus; on a fill, and on an attest at the token-fill confidence, which the wallet signs as a fill, the
 fill preflight, which reads the offer, its proofs and this account's history (`fillpreflight.ts`), and a score other
@@ -703,10 +704,12 @@ signs nothing (test/sign-display-parity.test.mjs). A `revealClaim` for a txid th
 opens the window as any reveal does, from every site, and approving it answers `SEAL_UNKNOWN`: nothing a page gets
 before the window depends on which seals the wallet holds, since such an answer would let a page test the public seal
 commits against the wallet and learn which address the visitor holds. In the sign-in window, the site's
-statement is labelled as text from that site, not from the wallet. The legacy `signIn()` is not listed in
-`getCapabilities()`: against the Cairn API it succeeds from no origin (that API no longer serves the `/auth/nonce` it
-uses; a self-hosted API that still serves it would work), and it
-stays refused off the first-party site.
+statement is labelled as text from that site, not from the wallet. The legacy session sign-in (`signIn()`, which
+asked the wallet's API for a nonce and minted that API's session) is gone from 0.4.1: a page that sends it is answered
+`UNSUPPORTED_METHOD` before the queue (test/extension-boundary.ts). `signInWithCsd` asks no server for what it signs: it
+signs the digest of the message it builds from the page's parameters and the browser-reported origin, with the key the
+account's kind names (`siwcparams.ts` `signInForm`), and its SLH-DSA signature is made under the sign-in context, so it
+is no transaction signature and a transaction signature is no sign-in (test/signin-new-key.test.mjs (5), test/pentest.ts 7).
 
 **What the wallet keeps about sites.** Two lists of origins, in `chrome.storage.local` on the user's device, written
 and read only by the background worker, which sends neither in any request: the connected sites above (each with the address it was shown),
@@ -783,33 +786,67 @@ proposal's `csd.key ` with a space are other topics to the node, bind nothing, a
 (test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
 line that it cannot change CairnX names, tokens or offers.
 
-The one record in `csd.key` the wallet can sign is its own (`src/core/binding.ts`; in this version no screen and no page
-method reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
-the background process and never taken from the popup or a server. A key record counts only when its transaction's
-locktime is K, the height key records count from, so this record carries K: the release's, the one Cairn's machines
-agree on (never one of their servers' answer alone), or, with a node on this computer set as the RPC, that node's
-answer alone; it is the one transaction the signer signs with a locktime other than 0
-(`signer.ts` `signableLocktime`). It is offered from the light client's verified tip at K up to the block before the
-switch-on height, expires about a day after it is signed, and one that expires unmined is made again on the same coins
-while they are unspent, so that at most one of the two is mined.
+The one record in `csd.key` the wallet can sign is its own (`src/core/upgrade.ts`; no page method reaches it): the kind-2
+key of the account's address made from the wallet's 24 words, its commitment made inside the background process and never
+taken from the popup or a server. It is signed only for 24 words that this wallet made itself and that are marked checked:
+their whole copy entered by the user after the wallet showed them against the password, or, for the wallet's own words,
+a key record the network names for a key they make, found by a search or an address entered (`foundaccounts.ts`
+`addFound`; nobody but the holder of the words can make such a key). In the step that signs, the stored vault is opened again and must hold the approved words, and the copy of the
+second document whose writes are forced to the disk must call them made here and checked. Words that were typed in (at a
+restore, or by 0.3.7, which kept no note of them) may be somebody else's too, so they key no upgrade: the upgrade makes 24
+new ones instead, with no question, and a click that names the typed words is refused `UPGRADE_WORDS`
+(test/words-choice.test.mjs). A key record counts only when its transaction's locktime is K, the height key
+records count from, so this record carries K: the release's, the one Cairn's machines agree on (never one of their
+servers' answer alone), or, with a node on this computer set as the RPC, that node's answer alone; it is the one
+transaction the signer signs with a locktime other than 0 (`signer.ts` `signableLocktime`). It is signed by the account's
+old key alone: the wallet never signs a record with a new key, which would replace that key. It is offered once the light
+client's verified tip stands at the switch-on height and expires about a day after it is signed. One that expired unmined is
+made again; one whose sending was unclear is made again before that on the same coins only, so that at most one of the two
+is mined. Both would name the same key. An account reads "confirmed" only for a record this wallet sent, or one that two
+machines name: the headers prove that a transaction was mined, not what one server says it is. Its fee carries a 12-bit
+marker made from the words and the address, by which a restore finds its accounts without naming an address to a server; to
+anybody without the words the marker reads as chance.
+
+A wallet made by "Create", or restored from 24 words, has no account with an old key on its list unless one is used
+(`src/core/vault.ts` `bornFresh`, test/born-pq.test.mjs).
+Its accounts, the first and every "New account", are new-form addresses of its 24 words (csd-slh `KIND_NEW_ADDRESS`, its
+number), whose own key spends them from H with no key record; the secret of each is kept in the second sealed document
+with the words, and its private key is shown as `<96 characters>@<address>`. Such an account is never offered an upgrade.
+Below H, or while H is not named, nothing signs for it (`KEY_TOO_EARLY`): the network takes no new-form signature there.
+The vault keeps the words' first account with an old key, off the list, so that 0.3.7 opens the vault after a rollback; it
+shows that account, empty, and the new-form accounts and their coins are back when the wallet rolls forward.
 
 Which form a payment is signed in is decided by the height of the block it is built for: once the switch-on height H
 is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
 that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1 (that tip
 alone from H - 1, and below it only after the user's "Send anyway" on a caution that the payment may be refused), and
-from H an address with a key record signs with its new key (`src/core/signer.ts`). A server can make that height
+from H an address with a key record signs with its new key (`src/core/signer.ts`). While the verified tip is below
+H - 1, a first `/tip` below H - 1 is weighed against the other default servers' tips that come within 1.5 s, and one
+at or above H - 1 wins, so one server behind the chain, or naming a lower tip, does not hold a payment below H while
+another default server or the wallet's own headers are past it (test/spend-height-hosts.test.mjs). A tip at or above
+H - 1 is taken from whichever server names it first, as before; below the real H that is the accepted case at the end
+of this section. A server can make that height
 wrong, never the payee: a wrong form is refused by the network with nothing moved. A server can also make the key
 wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) takes the key named at the highest tip
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
-counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
-signs with the curve key or with a key of this wallet's own phrase whose commitment matches, checked before anything
-is sent. A commitment the wallet does not make (none of the phrase's first 20 keys, a search that takes seconds, or a
-vault with no phrase) is refused `KEY_NOT_FOUND` only when answers from two machines name it, or a node on this computer
+counts) can make an address read as unbound or bound to another commitment by naming a higher tip. For the signer such
+a word alone does not replace a key two machines named before: while reads that are not backed name another key or
+none, the signer keeps signing with that key and the network decides; a key no backed read ever named is taken from
+one machine's word, as below. The signer then
+signs with the curve key or with a key this wallet makes whose commitment matches, checked before anything is sent; an
+account that has a new key only is never signed for in the old form, and a new-form address that the network names no key
+for is signed for by the saved key whose own new-form address it is, the node checking that the key hashes to it. A commitment the wallet does not make (none of the
+first 20 keys of any phrase it has known and no private key saved for the account, a search that takes seconds) is refused `KEY_NOT_FOUND` only when answers from two machines name it, or a node on this computer
 set as the RPC names it (the only host the payment goes to, which refuses the curve key there); named by one machine,
 the payment is signed with the curve key, and if the address does have a key record the network refuses it with nothing
 moved. While only one of Cairn's machines answers, such an address reads "try again" (`OLD_KEY`) on each payment where
-two answers would read `KEY_NOT_FOUND`; nothing moves either way. Each case ends at worst in a refusal with nothing moved, for as long as that host's answer stands; every spend
-from H reads the key state again.
+two answers would read `KEY_NOT_FOUND`; nothing moves either way. Once a key record of an address is mined the network
+refuses the old form for good, so where the wallet keeps its own key's record proven mined by its own headers (its
+upgrade confirmed, or a record a search of the phrase proved), that key signs in place of the old one against one
+machine's other key or "no key" and when no answer names a key; two machines agreeing still decide. Each case ends at worst in a refusal with nothing moved, for as long as that host's answer stands; every spend
+from H reads the key state again. Accepted with the host-compromise class: on a first read, before two machines named
+a key, one host naming a higher tip decides the key, and the network's own `old_key` refusal does not end that, since
+the read it starts gets the same answer; each payment is refused, with nothing moved, while that host's answer stands.
 A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
 count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
 height case above, accepted the same way. One case is accepted:
@@ -817,12 +854,43 @@ before H, a server that answers a tip at or above H - 1 makes an address with a 
 honest servers refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that
 server holds a payment it can submit then.
 
-The accounts upgraded elsewhere (`src/core/keyrecords.ts`). The wallet reads the network's whole list of key records
+The accounts upgraded elsewhere (`src/core/keyrecordlist.ts`). The wallet reads the network's whole list of key records
 from the main host and clarvis, so that reading names none of its addresses. Only an account the list names is then
 asked for by its address, as the key state above is: one whose key the wallet makes at each reading until its record
 is 100 blocks deep, one upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The
 line is a notice and stops nothing. One of the two servers is enough to have an account asked for; the two, which share
 an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
+
+Finding the accounts of a recovery phrase (`src/core/restore.ts`). For the accounts upgraded with the phrase the wallet
+reads the same whole list, which names no address, and tries the phrase on each record itself; each record the phrase
+fits is then asked for by its address, on both machines, so the servers learn which records are the phrase's, as the
+balance reads that follow tell them of any account. For the accounts made by number it asks both machines about one
+address after another, at least 20, the unused ones included, from one connection, and for 24 words as many again of the
+words' new-form addresses (each costs the making of a key, about a third of a second): whoever runs them can tell that those
+addresses belong together, as they can of the accounts of a wallet that shows their balances. With a node on this
+computer as the server no list is read and Cairn's machines are asked nothing. One machine cannot hide an account: the
+two lists are joined row by row and a row they name differently leaves the search open; a found record's key counts from
+two machines or from the wallet's own headers, and one machine's other key or "no key", or answers that differ, add the
+account as not checked and leave the search open. A server that leaves a record out, or calls a used address unused,
+hides an account only when both machines do, and they share an operator. The wallet calls the search complete only when
+both lists reach the chain's height, measured by its own headers synced to its server's tip in that search (or the
+server's higher tip), and the search can be run again at any time. A record still waiting in a pool is in no list, so a
+search just after an upgrade made on another computer does not see it until it is mined. An account can also be entered by its address alone: any node names its key,
+and the phrase's keys for that address are tried against it, with no list and no server of Cairn's. Nothing a server
+says takes an account away or makes a key the wallet's: a found account is one whose key the phrase makes.
+
+A private key that is entered (`src/core/enterkey.ts`, `src/core/keyforms.ts`). The new key of an upgraded account, and
+that of a new-form address, is entered and shown as `<96 characters>@<address>`; where the address is the key's own
+new-form address the wallet keeps it so, and that key spends it from H. Whoever has that line controls the account, as with an old key; it
+opens neither the phrase nor any other account. The address in it is no secret added: the key's fingerprint and the
+address stand together in the public list. The wallet asks before it adds a new key whose address was never used and
+has no key two machines name (an upgraded account was used, so one wrong character in a copied line would name a
+stranger, whatever one server says of it), a key that two machines say another key holds the address with, a key
+without its address whose one record two machines do not bear out (a list, and a node at a higher tip, are one server's
+word), and an old key whose address was never used, since a new key cut to 64 characters is a valid old key of an
+address nobody has. A new key named by one machine alone, or with no answer, for an address in use is added and said to
+be not checked. It
+asks, and never refuses, because a server can be wrong. The screen shows a key only against the password.
 
 The light client reads blocks by the same H (`src/core/namespv.ts`, `src/core/spvbind.ts`): from H a header's version
 must be 2, a block's coinbase must carry the signature root of its transactions, and a record whose first input is in
@@ -929,7 +997,8 @@ post-quantum rules, imported by `src/core/signer.ts` in the background worker al
 approval window), is built and gated the same way; it carries
 `@noble/post-quantum` 0.7.1 and the `@noble` 2.x line, installed nested beside the wallet's `@noble` 1.x, so
 `PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and integrity. The gate is `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`), run by the
-`test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on:
+`test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on (that job runs
+only the install, the gate and the packer; the suite runs in a `test` job it needs):
 
 * **Rebuild byte-diff:** both files are rebuilt from the installed packages into a temporary directory and
   must be byte-identical to the committed ones. No csd-sdk checkout is involved, so it runs wherever
@@ -945,7 +1014,7 @@ approval window), is built and gated the same way; it carries
   csd-sdk packages too), and no duplicate copy npm would not have made. The build refuses any output the popup or the approval window loads that holds the
   signer's code.
 
-Releases are built in CI from tagged source with `npm ci` and a deterministic zip writer, so they are
+Releases are built in CI from tagged source with `npm ci --ignore-scripts` and a deterministic zip writer, so they are
 **byte-for-byte reproducible**: rebuild from the same source and the SHA-256 matches the published
 release. Every release carries a SLSA build-provenance attestation; the release job fails if it
 cannot be produced. The jobs that run repository code (the install, the tests, the packager, the vendor

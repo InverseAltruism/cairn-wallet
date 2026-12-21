@@ -93,19 +93,25 @@ name makes a stale local file self-evident.
    package-lock.json records) and requires all four to be byte-identical to the committed files, and it checks the
    sha256, package and `@noble` pins in `PROVENANCE.json` for every package the rebuild's metafiles show in the
    bundles (for csd-slh, by lockfile path). No csd-sdk checkout is needed. CI runs the same gate in
-   the `test` job of `ci.yml` and the `build` job of `release.yml`.
+   the `test` job of `ci.yml` and the `build` job of `release.yml` (the job that packs the zips, which runs no test).
 4. **Green gate:** `npm run typecheck && npm test` (full suite) must pass; CI must be green on the tag. Before the
    tag is pushed, check that the commit it names is on `master`'s first-parent line (`release.yml` builds whatever
    commit a pushed `v*` tag names); the command prints `on-master` or nothing:
    ```bash
    git rev-list --first-parent origin/master | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on-master
    ```
-5. **Reproducible build.** Run `npm ci && npm run package`. This writes the version-stamped upload file
+5. **Reproducible build.** Run `npm ci --no-audit --ignore-scripts && npm run package` (an install script could
+   fetch a binary the lockfile's hashes do not cover). This writes the version-stamped upload file
    `cairn-wallet-store-X.Y.Z.zip` + its `.sha256`, the byte-identical `cairn-wallet-store.zip`, and
    `cairn-wallet.zip`, via a deterministic (fixed-timestamp, sorted, STORE) zip writer, byte-identical across
    machines. The packager also HARD-FAILS if the manifest baked into the zip does not match `package.json`, so
-   a stale `dist/` is not packaged silently. `node_modules` must be the real directory `npm ci` creates: a
-   symlinked one makes esbuild write different source-path comments, and the hash no longer matches.
+   a stale `dist/` is not packaged silently, and refuses a `dist/manifest.json` that is not `public/manifest.json`
+   with the version, so a test build (`build.mjs --profile`, marked "TEST") is not packaged as the store zip.
+   `node_modules` must be the real directory `npm ci` creates: a symlinked one makes esbuild write different
+   source-path comments, and the hash no longer matches. When the release was walked on the test network, its walked
+   test zip must pass against this store zip: `node scripts/profile-diff.mjs --store cairn-wallet-store-X.Y.Z.zip
+   --test <walked test zip> --profile <walk's profile>` (docs/TESTING.md, "The test build"); a failure orders the walk
+   again.
 6. **Cross-check the artifact:** after `release.yml` finishes for the tag, the sha256 of the local
    `cairn-wallet-store-X.Y.Z.zip` must equal the release's `cairn-wallet-store.zip.sha256`. Two builds made on
    different machines (CI and yours) agreeing is the check; a mismatch stops the release.
@@ -150,12 +156,25 @@ name makes a stale local file self-evident.
    install differs from them by `update_url` and `_metadata/`, so a user checks the store build with step 8's CRX
    comparison, not with the sha256 alone. The website links the release and restates neither (cairn 0.5.43).
 
+## Row T3: the store build on a real profile, before the upload
+
+To see the update in place over a real 0.3.7 profile (Plan 97's mainnet row T3), on a machine that is not the owner's
+daily one, with a copy of that profile:
+1. `npm ci --no-audit --ignore-scripts && npm run build` (the store build: no profile).
+2. Copy `dist/` to a folder outside the tree; in that copy's `manifest.json` only, add `"key"`: the store item's
+   public key (from the Developer Dashboard's package page). Its extension id is then
+   nnjiejlalkcfckfojhihbbcpfhimfemd, the installed wallet's, so Chrome is expected to open that profile's storage for it
+   (inferred: shown for two unpacked folders under one key, not run against a store-installed wallet).
+3. Load that folder unpacked into the copied profile. Never zip it: `npm run package` rebuilds `dist/` and refuses a
+   manifest with a key, and `package.mjs --test` packs only the test build's key. Never put the key in
+   `public/manifest.json`, and never start this folder or a test build under the store's key through the walk's
+   launcher (it starts only the test key).
+
 ## Rolling back from 0.4.0 to 0.3.x
 The Chrome Web Store can roll the listing back to the version before. From the fork height H a 0.3.x wallet signs
 every payment with the account's old key: for an address with a key record the network refuses it with nothing
 moved, so such an account cannot spend until 0.4.x is back; an address with no key record sends as before. 0.3.x
-does not read what 0.4.0 stores (`forkRules`, `keyStates`, `keyRecords`, `keyBindings`, the history rows' `again` and
-`signedAgain`, and `keyStatesLocal` in the session), and reads the header pin and seals 0.4.0 writes once H is
+does not read what 0.4.0 stores (`walletKeys`, `forkRules`, `keyStates`, `keyRecords`, `upgrades`, and `keyStatesLocal` in the session), and reads the header pin and seals 0.4.0 writes once H is
 named as absent, so it checks the headers from its anchor table again; going forward to 0.4.x finds them as they
 were. Before H a
 rollback changes no payment.
