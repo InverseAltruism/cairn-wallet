@@ -6,6 +6,12 @@
   shown again after it was minimised or hidden, resized, or moved. Another extension, with no permission at all, could
   minimise, restore and place the window or shrink it until the recipient was out of view, with Approve live at once
   for a click aimed elsewhere. A window that nobody moves takes the user's click as before.
+- The floor also follows a window that gets the focus back after losing it: a site could cover the approval window with
+  a popup of its own and close it between the two clicks of a double click. A user who comes back by clicking Approve
+  itself clicks twice.
+- The end of the upgrade's run shows the red line for a fee above 1 CSD before "Continue with this fee", as Send, Merge
+  coins and the approval window do. The notice of a changed fee is amber in the popup too. Settings says to lock the
+  wallet when you leave the computer.
 - The floor also follows a window that lost the focus and gets it back. A site could open its own popup window over the
   approval window on the first click of a double click and close it before the second, which then landed on a live
   Approve. A user who comes back to the window by clicking Approve itself now has that click dropped while the window
@@ -50,7 +56,7 @@
   `MIN_OUTPUT_VALUE`), with "A payment must be at least 0.0001 CSD. Enter a larger amount."; it used to pass Review and
   fail at Confirm with the general line. Below the upgrade, and when the height cannot be read, Review asks nothing of
   the amount; an amount exactly at the floor reaches Review.
-- Merge coins on an account upgraded somewhere else says what Send's Max says ("... was upgraded somewhere else. This
+- Merge coins on an account upgraded in another wallet says what Send's Max says ("... was upgraded in another wallet. This
   wallet can't spend it.") when its sheet opens, and keeps Confirm down; it used to offer Confirm and then say "This
   wallet could not find this address's new key". An account whose new key the network does not name gets Max's line
   for it the same way.
@@ -203,7 +209,7 @@
   account with a new key only whose address the network names no key for (its record still waiting or taken back, or
   the key's own new-form address) is refused with its own code, `KEY_NOT_NAMED`, in place of "try again in a moment",
   says so above the address in Receive and in Reveal key, and shows no ring. One machine alone naming a key the wallet
-  does not make no longer reads "upgraded somewhere else": a soft line under the balance and in Reveal key says "One
+  does not make no longer reads "upgraded in another wallet": a soft line under the balance and in Reveal key says "One
   server says another key holds this address. Checking." until a second server or the wallet's own headers disagree,
   or two servers agree; nothing is refused for it, payments are signed as before. Neither a confirmation the wallet
   kept nor the wallet's own record still waiting stands against it ("Upgrading" no longer stays for good): it reads
@@ -315,7 +321,7 @@ Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carrie
 - From the fork height a block reward can be spent 100 blocks after it was mined, and the servers leave it out of the
   balance until then. The wallet shows the sum that waits under the balance. When the main server cannot serve a miner's
   payment, such a reward no longer reads as a payment under way, so the second server is asked.
-- The wallet says when one of its accounts, open or not, was upgraded somewhere else, that is, given a new key its
+- The wallet says when one of its accounts, open or not, was upgraded in another wallet, that is, given a new key its
   recovery phrase does not make: under the balance, and above the address in Receive. It finds them in the network's
   public list of key records, which it reads whole, and asks for an account's key only when the list names it. An account named
   that way stays named after a reading from your own node that is still syncing.

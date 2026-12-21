@@ -1,6 +1,6 @@
 // What each step of the upgrade's page says (upgrade-flow.ts), as markup from its state alone; every text that comes from
 // outside this file is escaped, and every sentence is one of sentences.ts UPGRADE. upgrade.css draws it.
-import { escapeHtml, fmtCsd, short } from "./clearsign.js";
+import { escapeHtml, fmtCsd, highFeeCheck, short } from "./clearsign.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { entryLine, lineOf, noticeDay, type UpgradeLine } from "./sentences.js";
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
@@ -137,11 +137,13 @@ const end = (s: FlowState): string => {
   // "Nothing was upgraded" only when no record can have left; a record perhaps sent may still be mined, so its old words
   // are kept as for one sent.
   const sent = s.run.filter((r) => r.at === "sent").length, maybe = s.run.some((r) => r.at === "unclear"), /* MUTATE_END_MAYBE_NONE */ rest = s.run.filter((r) => r.at !== "sent"), asked = Math.max(0, ...s.run.map((r) => r.asked ?? 0));
+  const high = highFeeCheck(asked);   // [FEE_HIGH] above the button that takes the asked fee
   return `${sent ? STONES : ""}<h1>${sent ? count(sent, "END_ONE", "END_MANY") : maybe ? L("END_MAYBE") : L("END_NONE")}</h1>
     ${sent ? `<p class="lead">${L("END_LEAD")}</p>` : ""}
     ${sent || maybe ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : ""}
     ${rest.length ? `<div class="u-list">${rest.map((r) => `<div class="u-row off"><span class="u-box"></span>${who(r, `<em>${escapeHtml(runSentence(r, s.least))}</em>`)}</div>`).join("")}</div>` : ""}
     ${asked ? `<p class="u-line">${L("END_ASKED", { fee: fmtCsd(asked) })}</p>` : ""}
+    ${high ? `<p class="u-err" id="u-high" role="alert">${high.html}</p>` : ""}
     <div class="u-foot">${asked ? button("asked", L("END_ASKED_GO")) : rest.length ? button("again", L("CHECK_AGAIN")) : ""}${button("opens", L("OPENS_GO"), sent ? "primary" : "")}</div>`;
 };
 /** The tag of an account's state on the page of what opens what. An account with a new key only, named or not, has

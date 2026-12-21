@@ -202,7 +202,7 @@ export function feeValue(raw: number, fallback = 0): string {
 }
 
 /** [FEE_HIGH], the red line above the button where a fee past MAX_ASKED_FEE is agreed to (the send review, the merge
- *  sheet, the approval window); null for a fee within it. */
+ *  sheet, the approval window, the end of the upgrade's run); null for a fee within it. */
 export function highFeeCheck(fee: number): Check | null {
   if (!Number.isSafeInteger(fee) || fee <= MAX_ASKED_FEE) return null; // MUTATE_NO_HIGH_FEE_LINE
   const times = Math.floor(fee / USUAL_FEE).toLocaleString("en-US");

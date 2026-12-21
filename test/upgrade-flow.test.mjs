@@ -240,6 +240,12 @@ try {
     // Red first, the walk's case: another wallet's record took the coin between the run's read of the key and its coins.
     const x = await raced("other");
     check(`(9) another wallet's record waits for Main, its coin spent in the pool: the row says so, not what Main needs (${x.row?.code}; "${x.said}")`, x.sent().length === 0 && x.row?.at === "not" && x.row.code === "UPGRADE_OTHER" && x.said === lineOf("RUN_ELSEWHERE") && !x.end.includes(fmtCsd(x.A.s.least)));
+    // The end of a run whose servers ask a higher price: past 1 CSD the red line stands before the button that takes it,
+    // and at 1 CSD or less it does not. Red: MUTATE_NO_HIGH_FEE_LINE (clearsign.ts).
+    const askedEnd = (asked) => { const html = viewOf({ ...x.A.s, run: [{ ...x.A.s.run[0], at: "not", code: "SUBMIT_REJECTED", asked }] }); return { go: html.indexOf('data-act="asked"'), high: html.indexOf('id="u-high"'), names: html.includes(`The fee is ${fmtCsd(asked)}`) }; };
+    const over = askedEnd(100_000_001), at = askedEnd(100_000_000);
+    check(`(9) a fee past 1 CSD asked: the red line before its button (${JSON.stringify(over)})`, over.high > 0 && over.go > over.high && over.names);
+    check(`(9) 1 CSD asked: the button without that line (${JSON.stringify(at)})`, at.high === -1 && at.go > 0);
     await x.A.again();
     const main = () => x.A.s.rows.find((r) => r.addr === x.main);
     check(`(9) "Check again": the record still waits (${main()?.why})`, main()?.why === "other");

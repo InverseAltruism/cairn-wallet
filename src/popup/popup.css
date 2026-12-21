@@ -833,6 +833,7 @@
     transition: opacity var(--ui-dur-3) var(--ui-ease), transform var(--ui-dur-4) var(--ui-ease);
   }
   .page-popup #msg.err { background: var(--ui-down); }
+  .page-popup #msg.warn { background: var(--ui-warn); }   /* a changed fee ([FEE_NOW]): amber, as in the approval window */
   .page-popup #msg:empty, .page-popup #msg.fade { opacity: 0; transform: translateY(calc(-100% - var(--ui-space-2))); }
   .page-popup #msg:empty { visibility: hidden; }
   @starting-style { .page-popup #msg:not(:empty) { opacity: 0; transform: translateY(calc(-100% - var(--ui-space-2))); } }

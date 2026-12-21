@@ -165,14 +165,15 @@ if (!c) {
     await page.click("#btn-send-confirm");
     await page.waitForFunction(() => /Nothing was sent/.test(document.getElementById("msg").textContent) && !!document.querySelector("#msg button"), null, { timeout: 30_000 });
     const said = (await txt(page, "#msg")), button = await page.$eval("#msg button", (b) => b.textContent), before = received().length;
+    const amber = await page.$eval("#msg", (m) => { const p = document.createElement("i"); p.style.background = "var(--ui-warn)"; m.after(p); const same = getComputedStyle(p).backgroundColor === getComputedStyle(m).backgroundColor; p.remove(); return same; });
     await page.click("#msg button");
     await page.waitForFunction(() => !document.getElementById("send-confirm").hidden && /0\.01005/.test(document.getElementById("c-fee").textContent), null, { timeout: 20_000 });
     const second = { fee: await txt(page, "#c-fee"), after: await txt(page, "#c-after"), fold: await txt(page, "#c-fold") };
     const sent = await confirm(page);
     const got = await until(() => (received().length >= 2 ? received() : null), 5_000) ?? received();
     const line = sentenceOf("FEE_NOW", undefined, { fee: "0.01005 CSD" }).text;
-    result({ ok: first.fee === "0.01 CSD" && said.startsWith(line) && button === "Review with this fee" && before === 0 && second.fee === "0.01005 CSD" && second.after === "0 CSD" && second.fold === foldLine(5_000) && got.length >= 2 && got.every((g) => g.fee === FEE + 5_000) && /^Sent/.test(sent),
-      line: `first review "${first.fee}"; at Confirm: "${said.slice(0, 70)}" [${button}], bodies ${before} | second review "${second.fee}" after "${second.after}" line "${second.fold}" | signed ${got.map((g) => g.fee)}` });
+    result({ ok: first.fee === "0.01 CSD" && said.startsWith(line) && amber && button === "Review with this fee" && before === 0 && second.fee === "0.01005 CSD" && second.after === "0 CSD" && second.fold === foldLine(5_000) && got.length >= 2 && got.every((g) => g.fee === FEE + 5_000) && /^Sent/.test(sent),
+      line: `first review "${first.fee}"; at Confirm: "${said.slice(0, 70)}" [${button}], amber ${amber}, bodies ${before} | second review "${second.fee}" after "${second.after}" line "${second.fold}" | signed ${got.map((g) => g.fee)}` });
   }
   if (c === "page-changed") {
     give([3 * COIN]);
