@@ -8,7 +8,7 @@
 import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
-import { memoryStore, type ClearableStore, type Store } from "./storage.js";
+import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, isSecret, joinKeys, nextNewIndex, sameKeys, searchMarked, type MadeFrom, type Source, type WalletKeys } from "./walletkeys.js";
 import { keyOfSecret, newAccountOf, newAddressOf, type HeldForKeys } from "./newkeys.js";
@@ -192,7 +192,6 @@ export class AccountVault {
   // `strict`: the store whose writes are forced to the disk, null where there is none (strictstore.ts).
   constructor(private readonly store: Store, private readonly session: Store | null, private readonly io: VaultIo, strict: ClearableStore | null = strictStore()) {
     this.copies = new KeyCopies(strict, store);
-    this.guard = session ?? memoryStore();
     this.turns = {
       change: (op, how) => this.change(op, how), inTurn: (run) => this.inTurn(run), open: () => this.state, seal: () => this.seal(), gen: () => this.sessionGen,
       learned: (keys) => { this.state = openListed(withKeys(this.state!, keys), this.used); this.copies.behind = true; },
@@ -200,8 +199,8 @@ export class AccountVault {
     };
   }
   private readonly turns: VaultTurns;
-  /** Where the failed password tries are counted: the session store, or memory in a shell without one. */
-  private readonly guard: Store;
+  /** The failed password tries where there is no session store, as shownwords.ts keeps its own. */
+  private guardMem: { failed?: number; until?: number } | null = null;
 
   /** What can make a new key of `addr` here (newkeys.ts): the wallet's phrase, the others it has known, newest first, and
    *  the secrets saved for the address; null while locked. */
@@ -540,18 +539,20 @@ export class AccountVault {
   // already costs ~200ms/guess; this adds an explicit lockout after 5 failures (audit BRUTE-UNLOCK). State
   // lives in the in-RAM session store, so it survives an MV3 SW idle-restart within the session; a full SW
   // teardown resets it, but the KDF cost and the offline-vault-brute threat are unchanged. A shell without a
-  // session store counts in memory (this.guard), so no shell can switch the lockout off by leaving a store out.
+  // session store counts in memory (guardMem), so no shell can switch the lockout off by leaving a store out.
+  private async authGuardRead(): Promise<any> { return (this.session ? await this.session.get("authGuard").catch(() => null) : this.guardMem) || {}; }
   private async authGuardCheck(): Promise<void> {
-    const g: any = (await this.guard.get("authGuard").catch(() => null)) || {};
+    const g = await this.authGuardRead();
     if (typeof g.until === "number" && Date.now() < g.until)
       throw new Error(`too many failed attempts; try again in ${Math.ceil((g.until - Date.now()) / 1000)}s`);
   }
   private async authGuardRecord(ok: boolean): Promise<void> {
-    if (ok) { await this.guard.del("authGuard").catch(() => { /* a count left behind only brings a later lockout sooner */ }); return; }
-    const g: any = (await this.guard.get("authGuard").catch(() => null)) || { failed: 0, until: 0 };
+    if (ok) { this.guardMem = null; await this.session?.del("authGuard").catch(() => { /* a count left behind only brings a later lockout sooner */ }); return; }
+    const g = await this.authGuardRead();
     g.failed = (g.failed || 0) + 1;
     if (g.failed >= 5) g.until = Date.now() + Math.min(5 * 60_000, 5_000 * 2 ** (g.failed - 5)); // 5s,10s,20s,… cap 5min
-    await this.guard.set("authGuard", g).catch(() => { /* this failure goes uncounted and the KDF cost is the only throttle; a storage error must not block the password check */ });
+    if (!this.session) { this.guardMem = g; return; }
+    await this.session.set("authGuard", g).catch(() => { /* this failure goes uncounted and the KDF cost is the only throttle; a storage error must not block the password check */ });
   }
   // Run a password check under the brute-force guard: fast-reject if locked out, else count the attempt
   // (success resets, failure increments). One helper used by unlock/exportKey/exportMnemonic so the
