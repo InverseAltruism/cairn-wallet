@@ -48,7 +48,7 @@ export async function world(phrase = PHRASE, { pw, lock = true, wallet, create =
   return { w, st, main: first, store, words: made?.mnemonic ?? phrase, sent: () => [...new Set(s.submits)], paid: () => [...paid.values()] };
 }
 /** `w` on the world's heights: its release pair, the headers at `st.tip`, every record proven mined. */
-function onWorld(w, st, store) { w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = w.provenRecord = async () => true; return w; }
+export function onWorld(w, st, store) { w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = w.provenRecord = async () => true; return w; }
 /** A worker Chrome started again on the stores of one it stopped (chrome.storage.local and .session): its Wallet, unlocked
  *  from the session as the background's start unlocks it. */
 export async function restarted(local, session, st) { const w = onWorld(new Wallet(local, session), st, local); await w.init(); return w; }

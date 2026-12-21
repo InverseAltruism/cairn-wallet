@@ -257,7 +257,7 @@ export const UPGRADE = {
   WHY_ELSEWHERE: "Upgraded in another wallet. Enter its words or its private key to use it here.",
   WHY_OTHER: "An upgrade from another wallet is waiting for it.",
   WHY_NEW_ONLY: "Has a new key already.",
-  WHY_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  WHY_UNNAMED: "The network names no new key for this address, so this wallet cannot move its coins yet. If its upgrade was not sent, enter its own private key under Accounts.",
   WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",

@@ -10,8 +10,9 @@
 //       is refused, the words stay unchecked, nothing is sent;
 //   (3) honest, the same calls with the password at the words: their 24 words, the copy taken, three records sent; and
 //       one account alone, one record;
-//   (4) a wrong password at the words: the answer of the wallet's other doors (export), counted with them: five wrong
-//       ones shut both doors, the right password too, until the wait is over; then the words show;
+//   (4) a wrong password at the words: the answer of the wallet's other doors (export), and no note: the copy is still
+//       refused; counted with them: five wrong ones shut both doors, the right password too, until the wait is over;
+//       then the words show;
 //   (5) a lock between the entry and the copy: the page goes to its unlock step, nothing sent; after the unlock the copy
 //       is refused until the words are shown against the password again, and then the run sends;
 //   (6) a worker Chrome stopped and started again between the entry and the copy (a second Wallet on the first one's
@@ -20,10 +21,15 @@
 //       copy sends the run; the second page's copy is then refused by the worker and the page stands at the step with
 //       the sum, whose click sends nothing more.
 //   (8) 24 words someone enters under Accounts, which he knows: their copy with no password is refused and the wallet's
-//       words stay its own; honest: shown against the password, the copy makes them the wallet's (the user's choice).
+//       words stay its own; shown against the password, they open the copy of no other words; honest: then their copy
+//       makes them the wallet's (the user's choice).
+//   (9) Back, or a lock, while the password at the words is being checked (its answer held 1.5 s): the words that then
+//       arrive are not kept in the page's state; honest: the same answer, not held up by a step change, is shown.
 // Mutations (each red): MUTATE_COPY_UNSHOWN (the copy compared with no showing) -> 1, 2, 5, 7, 8; the words in
 // upgradeWords' answer again -> 1; the showing not noted (shownwords.ts note a no-op) -> 3, 5, 6, 7; the notes not
-// cleared when the session ends -> 5; MUTATE_UNSHOWN_STAYS -> 7.
+// cleared when the session ends -> 5; MUTATE_UNSHOWN_STAYS -> 7; the note written before the password is checked -> 4;
+// any note opening every copy (shownwords.ts has true once one is noted) -> 8; MUTATE_WORDS_LATE (upgrade-flow.ts:
+// words kept whatever the step when they arrive) -> 9.
 // Run: npx tsx test/upgrade-words-password.test.mjs   (offline; each case in a process of its own)
 // routes the second host itself
 import { readFileSync } from "node:fs";
@@ -101,20 +107,22 @@ const CASES = {
     result({ ...r, shown: typeof shown === "string" && shown.split(" ").length === 24 && shown === t.w.vault.wordsOf(r.digest), sent: t.sent().length });
   },
   async entered() {
-    const t = await workerWorld(), { ask } = t, digest = (await ask("enter", [ENTERED])).result?.digest, was = t.w.vault.mnemonic;
+    const t = await workerWorld(), { ask } = t, up = (await ask("upgradeWords", [])).result.digest, digest = (await ask("enter", [ENTERED])).result?.digest, was = t.w.vault.mnemonic;
     const copy = await ask("checkWords", [digest, ENTERED]), after = t.w.vault.mnemonic;
     await ask("showWords", [PW, digest]);
+    const other = await ask("checkWords", [up, allWrong(t.w.vault.wordsOf(up))]);
     const chosen = await ask("checkWords", [digest, ENTERED]);
-    result({ digest, copy, kept: after === was && was === PHRASE, chosen: chosen.result?.ok === true && t.w.vault.mnemonic === ENTERED });
+    result({ digest, copy, other, kept: after === was && was === PHRASE, chosen: chosen.result?.ok === true && t.w.vault.mnemonic === ENTERED });
   },
   async wrongPassword() {
     const t = await workerWorld(), { ask } = t, digest = (await ask("upgradeWords", [])).result.digest, timed = async (m, a) => { const s = performance.now(), r = await ask(m, a); return { error: r.error, ok: r.ok, ms: performance.now() - s }; };
     const exp = await timed("export", ["wrong-password-1", t.main]), shows = [];
     for (let i = 0; i < 4; i++) shows.push(await timed("showWords", ["wrong-password-1", digest]));
+    const copyAfterWrong = await ask("checkWords", [digest, allWrong(t.w.vault.wordsOf(digest))]);
     const shut = await timed("showWords", [PW, digest]), shutExport = await timed("export", [PW, t.main]);
     await new Promise((r) => setTimeout(r, 5_500));
     const after = await ask("showWords", [PW, digest]);
-    result({ exp, shows, shut, shutExport, after: after.ok && after.result === t.w.vault.wordsOf(digest) });
+    result({ exp, shows, copyAfterWrong, shut, shutExport, after: after.ok && after.result === t.w.vault.wordsOf(digest) });
   },
 };
 
@@ -134,11 +142,13 @@ else {
   check(`(3) honest: one account, one record (${one.sent ?? one.failed})`, one.shown === true && one.checked?.result?.ok === true && one.sent === 1 && one.runs.length === 1 && one.runs[0].result?.ok === true);
   const wp = inChild(import.meta.url, "wrongPassword");
   check(`(4) a wrong password at the words: export's answer (${wp.shows?.map((x) => x.error).join(" | ") ?? wp.failed}; export: ${wp.exp?.error})`, wp.exp?.ok === false && wp.shows?.length === 4 && wp.shows.every((x) => x.ok === false && x.error === wp.exp.error));
+  check(`(4) a wrong password notes nothing: the copy is still refused (${wp.copyAfterWrong?.error ?? JSON.stringify(wp.copyAfterWrong?.result)})`, wp.copyAfterWrong?.ok === false && /did not show these words/.test(String(wp.copyAfterWrong.error)));
   check(`(4) counted with the other doors: the fifth wrong try shuts both, the right password too (${wp.shut?.error}; ${wp.shutExport?.error})`, wp.shut?.ok === false && wp.shutExport?.ok === false && wp.shut.error !== wp.exp.error && /\d+ ?s/.test(String(wp.shut.error)) === /\d+ ?s/.test(String(wp.shutExport.error)));
   check(`(4) honest: after the wait the right password shows the words (${wp.after}); times: export ${wp.exp?.ms?.toFixed(0)} ms, words ${wp.shows?.map((x) => x.ms.toFixed(0)).join("/")} ms`, wp.after === true);
 
   const en = inChild(import.meta.url, "entered");
   check(`(8) words entered under Accounts: their copy with no password refused (${en.copy?.error ?? en.failed}), the wallet's words its own`, /did not show these words/.test(String(en.copy?.error)) && en.kept === true);
+  check(`(8) those words shown against the password open the copy of no other words: the upgrade's still refused (${en.other?.error ?? JSON.stringify(en.other?.result)})`, en.other?.ok === false && /did not show these words/.test(String(en.other.error)));
   check("(8) honest: shown against the password, the copy makes them the wallet's", en.chosen === true);
 
   // (5) to (7): the page (upgrade-flow.ts) on the Wallet, as upgrade-flow.test.mjs drives it.
@@ -178,6 +188,23 @@ else {
     check(`(7) the second page's copy is refused by the worker; the page stands at the step with the sum, the words entered (${B.s.step}; ${B.s.checked}; ${B.s.error}; ${sent().length})`, B.s.step === "enter" && B.s.checked === true && B.s.error === null && sent().length === 3);
     await B.go();
     check(`(7) its click sends nothing more (${B.s.step}; ${sent().length})`, B.s.step === "accounts" && sent().length === 3);
+  }
+  // (9)
+  {
+    const { w } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(memoryStore(), memoryStore())) });
+    let hold = null;
+    const held = async (m, ...a) => { const r = (await w[m](...a)) ?? null; if (m === "showWords" && hold) await hold; return r; };
+    const page = async () => { const f = new UpgradeFlow(held, () => undefined); await f.start(); return f; };
+    const during = async (leave) => {
+      const f = await page(); await f.toWords(); let go; hold = new Promise((r) => { go = r; });
+      const asked = f.showWords(PW); await new Promise((r) => setTimeout(r, 50)); leave(f);
+      setTimeout(go, 1_500); await asked; hold = null; return f;
+    };
+    const back = await during((f) => f.back()), locked = await during((f) => f.toLocked());
+    check(`(9) Back while the password is checked: the words that arrive are not kept (${back.s.step}; ${back.s.words === null ? "none" : "kept"})`, back.s.step === "accounts" && back.s.words === null);
+    check(`(9) a lock while the password is checked: the same (${locked.s.step}; ${locked.s.words === null ? "none" : "kept"})`, locked.s.step === "locked" && locked.s.words === null);
+    const honest = await during(() => undefined);
+    check(`(9) honest: the answer held as long, no step left: the words are shown (${honest.s.step})`, honest.s.step === "words" && honest.s.words?.split(" ").length === 24);
   }
   done("upgrade-words-password");
 }

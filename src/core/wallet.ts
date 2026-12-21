@@ -762,7 +762,7 @@ export class Wallet {
    *  pays them (upgrade.ts). */
   private feesOf(digest: string, addrs: string[], fee: number): { each: { addr: string; fee: number }[]; total: number } {
     const words = this.vault.wordsOf(String(digest));
-    if (words === null) throw new Error("this wallet does not know these words");
+    if (words === null) throw new Error(this.vault.accts ? "this wallet does not know these words" : "locked"); // MUTATE_FEES_LOCKED
     const asked = askedFee(fee), seed = seedOf(words);
     let key: Uint8Array;
     try { key = tagKeyOf(seed); } finally { seed.fill(0); }
@@ -803,7 +803,7 @@ export class Wallet {
   async showWords(password: string, digest: string): Promise<string> {
     await this.vault.checkPassword(password);
     const words = this.vault.wordsOf(String(digest));
-    if (words === null) throw new Error("this wallet does not know these words");
+    if (words === null) throw new Error(this.vault.accts ? "this wallet does not know these words" : "locked"); // MUTATE_SHOW_LOCKED
     await this.shownWords.note(String(digest));
     return words;
   }

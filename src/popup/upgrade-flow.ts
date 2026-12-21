@@ -98,8 +98,11 @@ export class UpgradeFlow {
    *  wrong password is the wallet's answer at every door (vault.ts openVaultDoc). */
   showWords(password: string): Promise<void> {
     return this.busy(async () => {
-      if (this.s.step !== "words" || !this.s.digest) return;
-      const words: string = await this.call("showWords", password, this.s.digest);
+      const digest = this.s.digest;
+      if (this.s.step !== "words" || !digest) return;
+      const words: string = await this.call("showWords", password, digest);
+      // Back or a lock while the password was checked: the step is gone, and the words are not kept for it.
+      if ((this.s.step as Step) !== "words" || this.s.digest !== digest) return; // MUTATE_WORDS_LATE
       this.set({ words });
     });
   }
