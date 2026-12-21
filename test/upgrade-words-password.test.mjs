@@ -23,10 +23,13 @@
 //   (8) 24 words someone enters under Accounts, which he knows: their copy with no password is refused and the wallet's
 //       words stay its own; shown against the password, they open the copy of no other words; honest: then their copy
 //       makes them the wallet's (the user's choice).
+//   (9) Back, or a lock, while the password at the words is being checked (its answer held 1.5 s): the words that then
+//       arrive are not kept in the page's state; honest: the same answer, not held up by a step change, is shown.
 // Mutations (each red): MUTATE_COPY_UNSHOWN (the copy compared with no showing) -> 1, 2, 5, 7, 8; the words in
 // upgradeWords' answer again -> 1; the showing not noted (shownwords.ts note a no-op) -> 3, 5, 6, 7; the notes not
 // cleared when the session ends -> 5; MUTATE_UNSHOWN_STAYS -> 7; the note written before the password is checked -> 4;
-// any note opening every copy (shownwords.ts has true once one is noted) -> 8.
+// any note opening every copy (shownwords.ts has true once one is noted) -> 8; MUTATE_WORDS_LATE (upgrade-flow.ts:
+// words kept whatever the step when they arrive) -> 9.
 // Run: npx tsx test/upgrade-words-password.test.mjs   (offline; each case in a process of its own)
 // routes the second host itself
 import { readFileSync } from "node:fs";
@@ -185,6 +188,23 @@ else {
     check(`(7) the second page's copy is refused by the worker; the page stands at the step with the sum, the words entered (${B.s.step}; ${B.s.checked}; ${B.s.error}; ${sent().length})`, B.s.step === "enter" && B.s.checked === true && B.s.error === null && sent().length === 3);
     await B.go();
     check(`(7) its click sends nothing more (${B.s.step}; ${sent().length})`, B.s.step === "accounts" && sent().length === 3);
+  }
+  // (9)
+  {
+    const { w } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(memoryStore(), memoryStore())) });
+    let hold = null;
+    const held = async (m, ...a) => { const r = (await w[m](...a)) ?? null; if (m === "showWords" && hold) await hold; return r; };
+    const page = async () => { const f = new UpgradeFlow(held, () => undefined); await f.start(); return f; };
+    const during = async (leave) => {
+      const f = await page(); await f.toWords(); let go; hold = new Promise((r) => { go = r; });
+      const asked = f.showWords(PW); await new Promise((r) => setTimeout(r, 50)); leave(f);
+      setTimeout(go, 1_500); await asked; hold = null; return f;
+    };
+    const back = await during((f) => f.back()), locked = await during((f) => f.toLocked());
+    check(`(9) Back while the password is checked: the words that arrive are not kept (${back.s.step}; ${back.s.words === null ? "none" : "kept"})`, back.s.step === "accounts" && back.s.words === null);
+    check(`(9) a lock while the password is checked: the same (${locked.s.step}; ${locked.s.words === null ? "none" : "kept"})`, locked.s.step === "locked" && locked.s.words === null);
+    const honest = await during(() => undefined);
+    check(`(9) honest: the answer held as long, no step left: the words are shown (${honest.s.step})`, honest.s.step === "words" && honest.s.words?.split(" ").length === 24);
   }
   done("upgrade-words-password");
 }
