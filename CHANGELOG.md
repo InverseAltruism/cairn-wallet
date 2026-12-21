@@ -99,7 +99,9 @@
   unlocked wallet used to hand the new words to its pages and take their copy with no password, so whoever sat at it
   could see the words or upgrade the accounts onto words he had read. One entry per upgrade: further accounts upgraded
   onto words already entered ask nothing, since nobody can type a copy of words he was not shown. "Show the words
-  again" asks the password again. What is signed, the order of the steps and the fee are unchanged.
+  again" asks the password again. What is signed, the order of the steps and the fee are unchanged. Asked while the
+  wallet is locked, the words and the upgrade's sum answer that it is locked (`WALLET_LOCKED`), as Reveal key does;
+  they said "this wallet does not know these words".
 - A wallet brought back from the browser's forced copy just after "upgrade sent", before the wallet had read the
   accounts' keys again, said "They were not upgraded" of imported accounts it had just upgraded and listed them only
   after Find accounts. What makes a record's key is now kept with the record before it is signed, so they come back
