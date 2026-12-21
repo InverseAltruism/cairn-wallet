@@ -77,6 +77,9 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
   step is re-queued without re-checking them, so a site can sit one above its cap per such request.
+- Request size: `MAX_REQUEST_BYTES` = 256 KiB of parameters as UTF-8 JSON, checked first in `queueDappRequest`
+  (`BAD_REQUEST`); the approval window and the popup read the whole queue at every poll. A send to 500 recipients is
+  about 37 KiB (test/background-queue-caps.test.mjs).
 - One fill request per fill target (`fillTargetOf` in `fillpreflight.ts`: a `fillOffer`, or an `attest` at the
   token-fill confidence, `fillOf` in `signfields.ts`) across sites and reloads: another is refused `FILL_IN_PROGRESS`
   before it is queued, until the first request's answer goes to its page (test/fill-one-request-per-offer.test.mjs;
@@ -85,6 +88,13 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   `chrome.windows.update` in `src/`; the broker's `raiseApproval`), which first asks the window to re-arm (`approve.ts` `armButtons`, the 700 ms floor) and raises it on the
   answer, at once when no window listens, or after 250 ms when none comes (test/approve-raise-rearm.test.mjs,
   test/approve-raise-chrome.test.mjs).
+- The approval window re-arms its painted request itself (`approve.ts` `rearmPainted`) when it comes back by other
+  means: the document shown again (`visibilitychange`), a `resize`, or a new place or size (`screenX`, `screenY`,
+  `outerWidth`, `outerHeight`, read every `PLACE_LOOK_MS` = 100 ms and again in Approve's click handler). Another
+  extension can minimise, restore, move and resize the window with no permission (test/approve-raise-rearm.test.mjs
+  11 to 14, test/approve-return-chrome.test.mjs). It re-arms too on a `focus` that follows a `blur` of the window (one
+  another window covered and uncovered; test/approve-raise-rearm.test.mjs 15, test/approve-cover-chrome.test.mjs, which
+  runs a headed Chromium on Xvfb because headless Chromium gives pages no blur or focus).
 - A `FILL_IN_PROGRESS` refusal raises the window at most once per `REFUSED_RAISE_GAP_MS` (5 s) across all origins; a
   refusal inside the gap re-arms nothing, so repeated refusals cannot hold the painted request's buttons off
   (test/approve-raise-refused-bound.test.mjs). Newly queued requests still raise each time; the queue caps bound them.
@@ -228,15 +238,19 @@ test/provider-discovery.test.mjs pins the discovery part.
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). Every
   copy the password opens is read and they are joined (`joinKeys`): after one bring-back the copy of the wallet before
   it is there too under the same password, and the store's order says nothing of which is newer
-  (test/earlier-copy.test.mjs (6), (7)); none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
+  (test/earlier-copy.test.mjs (6), (7)); they are joined in the order of their salts, so the same stores give the same
+  list, order and names whichever the store lists first; none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
   made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
   holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
   their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
   test/onboarding-chrome.test.mjs (5)); beside accounts the copies brought back that made account is empty, so the
-  first of theirs opens, and a name it gives is "Account <n>" with a number none of theirs is called by
-  (test/earlier-copy.test.mjs (3)); a copy that knew no words (`phrases` 0: a wallet of a private key, or one carried
-  from 0.3.7 and not upgraded whose copy a change wrote) gets the line that it held no recovery phrase
-  (test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  first of theirs opens, and a name it gives, or a search after it gives (`foundaccounts.ts` `freeName`), is "Account
+  <n>" with a number no account is called by (test/earlier-copy.test.mjs (3), (11)); an old-key account a copy kept off
+  its list stays off this one while its words are searched again ((10)); a copy that held none of the earlier wallet's own words (`ownWords` false: only words
+  of an upgrade never entered back, or none; a wallet of a private key, or one carried from 0.3.7) gets the line that
+  says so
+  (test/onboarding-chrome.test.mjs (5)); words typed in and never confirmed are its own but not the words the wallet is made
+  of (`wordsOwn` false), and the page then says the words are new (test/earlier-again-chrome.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
@@ -375,11 +389,16 @@ test/provider-discovery.test.mjs pins the discovery part.
   balance and in Receive, and the soft line for a claim on the open account: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecordlist.test.mjs, test/elsewhere-dom.test.mjs).
 - `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
-  are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);
-  the user's whole copy is compared word for word (`checkWords`); then the words are marked checked, the phrase before
+  are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are named); a
+  page is given them only against the password (`Wallet.showWords`, the door every known phrase is shown by, whose
+  wrong password is the vault's one guarded answer), which notes their digest in `chrome.storage.session` until the
+  copy is taken or the session ends (`shownwords.ts`); the user's whole copy of words so shown, and of no others, is
+  compared word for word (`Wallet.checkWords`, test/upgrade-words-password.test.mjs); then the words are marked checked, the phrase before
   as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
   phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
-  stopped) are taken over before any other change and at the unlock (test/words.test.mjs). The wallet's own 24 key an
+  stopped) are taken over before any other change and at the unlock (test/words.test.mjs). The wallet's own words are
+  also marked checked, with no copy and no password, when a search or an address entered finds an account whose key the
+  network names and they make (`foundaccounts.ts` `addFound`): only their holder can have made that key. The wallet's own 24 key an
   upgrade only where it made them (`ownWordsUpgrade`); words typed in (`made` false, or no entry, as 0.3.7 keeps them)
   get 24 new ones by the same steps, with no question, and a record is never made from them (`wordsForRecord`); `sets`
   counts the sets of 24 the user keeps once the answer's words are the wallet's (test/words-choice.test.mjs).
@@ -448,7 +467,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   The account's old key signs it whatever key the last read named (`signer.ts` `signing` with `record`), and `signTx`
   refuses a record with a new key's signature, so no path replaces a new key. At the signing (`node.ts` `BeforeSign`) the
   record is kept as possibly sent and the run checks again that no reset, lock, change of server, of H, K or of the words
-  came since it began. The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
+  came since it began; then what makes its key (the words, the address, generation 0) is kept in the second document
+  (`AccountVault.keepMade`; a failed write is a warning, a later read of the key keeps it) and the run checks once more.
+  So a wallet brought back
+  from the forced copy right after "upgrade sent" lists an account so upgraded with its new key and does not name it
+  as not brought back (test/earlier-copy.test.mjs (9)). The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
   lowest tip two machines answered the key read with; a record is expired by the same measure and by the tip of the answer
   that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
   longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins
@@ -459,8 +482,14 @@ test/provider-discovery.test.mjs pins the discovery part.
   start and deleted with the account or by reset (test/upgrade.test.mjs, test/upgrade-table.test.mjs,
   test/upgrade-rules.test.mjs, test/upgrade-record-proven.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
-  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send
-  sheet offers the review with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it (test/raised-price.test.mjs).
+  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee and at most the most the wallet pays
+  for that transaction (`node.ts` `feeCapOf` of its inputs), on the result as `askedFee`. The send sheet offers the review
+  with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it. When every answer is past that most, no fee is
+  offered: the result carries the most as `feeCap` and the line says the network asks more (`R4_OVER`,
+  test/raised-price.test.mjs). A fee past `txvalidate.ts` `MAX_ASKED_FEE` (1 CSD) is agreed to under the red line
+  [FEE_HIGH] (`clearsign.ts` `highFeeCheck`): in the send review above Confirm, which reads "Send anyway"; in the merge
+  sheet above Confirm; in the approval window first on the request, with "Sign anyway"/"Cancel"
+  (test/fee-settled-chrome.test.mjs (8)).
 - `recordtag.ts`: the 12-bit marker in a record's fee, by which the words find their accounts in the network's list. Fixed
   for good; its values come from a second program (test/fixtures/record_tag.py, test/recordtag.test.mjs).
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
@@ -704,7 +733,8 @@ tip and cleared only by the row settling; the proofs of open rows the main host 
 
 ### The send engine (`node.ts`, `coinverify.ts`, `txvalidate.ts`)
 
-`node.ts` reads the coin lists and runs a spend across the hosts; `coinverify.ts` holds the per-coin source checks,
+`node.ts` reads the coin lists and runs a spend across the hosts (a list with an entry that is not an object is a
+malformed answer, so the next host is asked, test/coin-list-entries.test.mjs); `coinverify.ts` holds the per-coin source checks,
 the skip caches, one host's selection (`selectOnHost`, `mergeOnHost`) and the spendability predicate
 (`spendableCoins`); `txvalidate.ts` holds the checks of a request that need no coins (outputs, fees, the zero
 address, a proposal's and an attest's fields). `assembleValueTx` (`node.ts`) is the single chokepoint for every value
@@ -765,7 +795,9 @@ Beside it:
   locktime, a Propose in `csd.key` with the record's text, the commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
   (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
-  (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
+  (`tipAt` refuses an answer that is not a height, so the next host is asked; while the held tip is below H - 1, a
+  first answer below H - 1 is weighed against the other default hosts' within `HEDGE_MS` and one at or above H - 1 wins,
+  `node.ts` `tipRead` with `atLeast`, `hosts.ts` `firstAnswerUnless`) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of
   a light client already built (a spend never builds or syncs one, so it waits on no header page), refused
   `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with no tip read the held tip decides from H - 1;
@@ -1017,7 +1049,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
   out, `history.ts` `paymentWaiting`; that row is unticked until the user ticks it; the row of an account upgraded
   elsewhere carries `enterfield.ts`, which `upgrade.ts` keeps with its text across the page's redraws), the 24 words
-  (`upgradeWords`: the wallet's own where it made them, against the password, `showWords`, else 24 new ones), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
+  (`upgradeWords` names them: the wallet's own where it made them, else 24 new ones; the step shows them against the
+  password in its one field, `showWords`; a copy the worker refuses as not shown sends the page back to the step that
+  stands now), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
   one account after the other, each sending the sum's name only, each tick after the network's answer; each record
@@ -1080,7 +1114,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   names it and its technical rows (ids, hashes, domains, epochs, a sign-in message's lines) sit behind a Details button
   that every paint draws closed. A technical row that carries a warning (an expiry already past, a truncated field)
   stays in view; no check row, mount or money row is ever behind the button (test/approve-details.test.mjs, and in
-  Chrome test/approve-layout-chrome.test.mjs).
+  Chrome test/approve-layout-chrome.test.mjs). The popup's own reviews lead with the same sentence for what their
+  Confirm signs (a send through `sayOf`, a token send through `transferSay`, a name's renewal or pointing from
+  `APPROVE`; Merge coins from `sentences.ts` `REVIEW`), over the review's large figure (test/phone-width-chrome.test.mjs).
 - `qr/`: the QR code (third-party `qrcodegen.ts` and the drawing).
 - The identity avatar is cairn-ui's `avatar.js`, vendored with the theme files and the logos in
   `src/vendor/cairn-ui/` (`PROVENANCE.json`, checked by `scripts/check-ui-vendor.mjs`).

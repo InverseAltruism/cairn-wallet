@@ -110,7 +110,7 @@ try {
   await w.switchAccount(me);
   // (3)
   // Words typed in at a restore key no upgrade: the upgrade makes 24 new ones, which key the record.
-  const { digest, words: made } = await w.upgradeWords();
+  const { digest } = await w.upgradeWords(), made = await w.showWords(PW, digest);
   check("(3) setup: 24 new words, not the typed ones, entered", digest !== digestOf(words) && (await w.checkWords(digest, made)).ok === true);
   const r = await w.upgradeAccount(me, await clickOf(w, digest, [me]));
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
@@ -163,7 +163,7 @@ try {
     check(`(5) another account opened: it is named beside the first, and only it is asked for (${later.o.payable.length}; ${later.named.length})`, later.o.payable.join() === [all[0], all[3]].join() && later.named.join() === all[3]);
     await b.upgradeRows();
     check("(5) the page read every account: the card names all ten", (await open(b)).o.payable.length === 10);
-    const { digest, words: tenNew } = await b.upgradeWords(); await b.checkWords(digest, tenNew);
+    const { digest } = await b.upgradeWords(); await b.checkWords(digest, await b.showWords(PW, digest));
     const sent7 = await b.upgradeAccount(all[7], await clickOf(b, digest, [all[7]])), after7 = await open(b);
     check(`(5) an account not open, upgraded from the page: no longer named (${sent7.ok ? "sent" : sent7.code}; ${after7.o.payable.length})`, sent7.ok === true && after7.o.payable.length === 9 && !after7.o.payable.includes(all[7]));
     c[all[5]] = [mkCoin(20_000, 30, {}, all[5])];
@@ -212,7 +212,7 @@ try {
     const served = globalThis.fetch, asked = []; let down = false;
     globalThis.fetch = (url, init) => { asked.push(String(url)); return down && String(url).includes("/tx/submit") ? Promise.resolve(new Response("{}", { status: 503 })) : served(url, init); };
     await via("upgradeRows");
-    const { digest, words } = await via("upgradeWords"); await via("checkWords", digest, words);
+    const { digest } = await via("upgradeWords"); await via("checkWords", digest, await via("showWords", PW, digest));
     down = true; const again = await via("upgradeAccount", main, await clickOf(bw, digest, [main])); down = false;
     const sent = await via("upgradeAccount", bought, await clickOf(bw, digest, [bought]));
     const kinds = (await Promise.all([main, bought].map((a) => bw.upgradeState(a)))).map((k) => k.state).join();
@@ -228,7 +228,7 @@ try {
   {
     const { w: x, st, main } = await world(PHRASE, { pw: PW, lock: false });
     await x.upgradeRows();
-    const { digest, words } = await x.upgradeWords(); await x.checkWords(digest, words);
+    const { digest } = await x.upgradeWords(), words = await x.showWords(PW, digest); await x.checkWords(digest, words);
     const sent = await x.upgradeAccount(bought, await clickOf(x, digest, [bought])), rec = x.upgrades.recordOf(bought);
     st.key[bought] = { commitment: rec.commitment, txid: rec.txid, height: H + 3 }; st.tip = H + 10;
     let proofs = 0;

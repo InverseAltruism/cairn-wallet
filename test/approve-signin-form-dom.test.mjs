@@ -23,7 +23,7 @@ const ANSWERS = {
   "s-refused": { ok: false, code: "SITE_NOT_UPGRADED", error: "this account has a new key only, and this site's sign-in takes only the old form; nothing was signed" },
   "s-old": { form: "old", notUpdated: false },
 };
-let now = req("s-new"), asked = [];
+let now = req("s-first"), asked = [];
 const { registry } = mountApproveWindow({
   status: async () => ({ hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }] }),
   pending: async () => [now],
@@ -31,6 +31,10 @@ const { registry } = mountApproveWindow({
   balance: async () => ({ confirmed: 0, utxos: [] }), history: async () => [], tipFloor: async () => null, tip: async () => 1, tipVia: async () => ({ tip: 1, via: null }),
 });
 const tick = await loadApprove();
+// The window's own first paint asks too. Its read is over before a case empties `asked`: on a slow machine it would
+// otherwise be counted in the case, or be the only one (one request is read once).
+while (!asked.length) await sleep(5);
+await flush();
 const paint = async (id) => { now = req(id); asked = []; await tick(); await sleep(30); await flush(); };
 const mount = () => registry.get("signin-form");
 const html = () => String(registry.get("req").innerHTML);

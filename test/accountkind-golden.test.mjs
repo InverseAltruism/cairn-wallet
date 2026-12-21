@@ -12,7 +12,7 @@
 //     machine, that names another key. Before: "Confirmed" with the ring, or "Upgrading" for good. Now: unread
 //     ("disputed") until two machines agree.
 //   one: one machine alone names a key this wallet does not make (also a dispute whose first node does). Before: the
-//     line "upgraded somewhere else" and Reveal key's "upgraded in another wallet". Now: as the signer and the list
+//     line "upgraded in another wallet" and Reveal key's "upgraded in another wallet". Now: as the signer and the list
 //     already read it, not checked: the kind "claimed", whose soft line stands under the balance and in Reveal key
 //     ("claimed" in `watch` and `keys`); a dispute, not checked with no line; only two machines, or a node on this
 //     computer, make it "elsewhere".

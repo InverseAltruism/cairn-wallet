@@ -51,7 +51,7 @@ const built = async () => ({ prepare: async () => ({ verifiedTip: TIP, nodeTip: 
  *  account's state, which waits for the rules read. */
 const open = (w) => { w.syncSpv(); return w.upgradeState(w.addr(), true); };
 /** A wallet of 12 words whose 24 are made, entered and taken over: its address and what the user approved. */
-async function ready(w) { const { addr } = await w.restore(PHRASE, PW), { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words); return { addr, ok: await clickOf(w, digest, [addr]) }; }
+async function ready(w) { const { addr } = await w.restore(PHRASE, PW), { digest } = await w.upgradeWords(); await w.checkWords(digest, await w.showWords(PW, digest)); return { addr, ok: await clickOf(w, digest, [addr]) }; }
 /** A worker on `stores`: its Wallet, started as the background starts it. */
 async function worker(stores) {
   const w = new Wallet({ local: stores.local, session: stores.session });

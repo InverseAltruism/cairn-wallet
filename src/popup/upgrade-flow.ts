@@ -17,7 +17,8 @@ export interface FlowState {
   step: Step;
   /** The accounts with what was read of them; `ticked` the ones the user wants upgraded. */
   rows: UpgradeRow[]; ticked: Set<string>; fee: number; least: number;
-  /** The words of the upgrade: named by `digest`, the wallet's own already, shown once (`words`), entered and equal.
+  /** The words of the upgrade: named by `digest`, the wallet's own already, shown against the password (`words`, until
+   *  they are saved, Back, a lock or the page is left), entered and equal.
    *  `sets`: the sets of 24 words he keeps once these are the wallet's. */
   digest: string | null; own: boolean; checked: boolean; words: string | null; sets: number;
   /** What was wrong with the copy that was entered: the places that differ, or a sentence's name. */
@@ -81,17 +82,28 @@ export class UpgradeFlow {
   }
   get chosen(): UpgradeRow[] { return this.s.rows.filter((r) => offered(r) && this.s.ticked.has(r.addr)); }
 
-  /** From the accounts on: the words the wallet gives (Wallet.upgradeWords), its own 24 where it made them, else 24 new
-   *  ones; words that were entered once are not asked for again, and the step with the exact sum comes next; new ones
-   *  are shown, the wallet's own are shown against the password (upgrade.ts). Nothing is sent from here. No words are
-   *  made while nothing is chosen. */
-  toWords(): Promise<void> {
+  /** From the accounts on: the words the wallet names (Wallet.upgradeWords), its own 24 where it made them, else 24 new
+   *  ones; words that were entered once are not asked for again, and the step with the exact sum comes next; else the
+   *  words' step, which shows them against the password (showWords). Nothing is sent from here. No words are made while
+   *  nothing is chosen. */
+  toWords(): Promise<void> { return this.busy(() => this.wordsStep()); }
+  private async wordsStep(): Promise<void> {
+    if (!this.chosen.length) return;
+    const w = await this.call("upgradeWords");
+    this.set({ digest: w.digest, own: w.own, checked: w.checked, words: null, sets: w.sets ?? 1, wrong: null });
+    if (this.s.checked) return this.toSum(); // MUTATE_ASK_AGAIN
+    this.set({ step: "words" });
+  }
+  /** The words, against the password: the page holds them until they are saved, Back, a lock or the page is left. A
+   *  wrong password is the wallet's answer at every door (vault.ts openVaultDoc). */
+  showWords(password: string): Promise<void> {
     return this.busy(async () => {
-      if (!this.chosen.length) return;
-      const w = await this.call("upgradeWords");
-      this.set({ digest: w.digest, own: w.own, checked: w.checked, words: w.words, sets: w.sets ?? 1, wrong: null });
-      if (this.s.checked) return this.toSum(); // MUTATE_ASK_AGAIN
-      this.set({ step: "words" });
+      const digest = this.s.digest;
+      if (this.s.step !== "words" || !digest) return;
+      const words: string = await this.call("showWords", password, digest);
+      // Back or a lock while the password was checked: the step is gone, and the words are not kept for it.
+      if ((this.s.step as Step) !== "words" || this.s.digest !== digest) return; // MUTATE_WORDS_LATE
+      this.set({ words });
     });
   }
   /** The words were saved: they leave the page before the copy is asked for, beside the exact sum of the run. */
@@ -107,18 +119,19 @@ export class UpgradeFlow {
   }
   /** The click on the step with the sum when the words were entered before: the run. */
   go(): Promise<void> { return this.busy(async () => { if (this.s.checked && this.s.step === "enter") await this.runAll(); }); }
-  /** The wallet's own words, shown against the password on the words' step (Wallet.showWords). */
-  revealed(words: string): void { if (this.s.step === "words" && this.s.own) this.set({ words }); }
-  /** The words once more, the same ones, from the method that made them. */
+  /** The words' step once more, for the same words, shown again against the password. */
   showAgain(): Promise<void> {
-    return this.busy(async () => { const w = await this.call("upgradeWords"); this.set({ digest: w.digest, words: w.words, step: "words", wrong: null }); });
+    return this.busy(async () => { const w = await this.call("upgradeWords"); this.set({ digest: w.digest, words: null, step: "words", wrong: null }); });
   }
   back(): void { this.set({ step: "accounts", words: null, wrong: null, error: null, sum: null }); }
   /** The copy, compared as a whole; equal, the run begins at once: this is the one approval. */
   enter(typed: string): Promise<void> {
     return this.busy(async () => {
       if (!this.s.digest) return;
-      const r = await this.call("checkWords", this.s.digest, typed);
+      // Words this session did not show against the password, or whose copy another page has entered since: the step
+      // they stand at now is read again.
+      const r = await this.call("checkWords", this.s.digest, typed).catch((e: unknown) => { if (/did not show these words/.test(String((e as Error)?.message ?? e))) return null; throw e; });
+      if (r === null) return this.wordsStep(); // MUTATE_UNSHOWN_STAYS
       if (!r.ok) return this.set({ wrong: r.wrong ?? [] });
       this.set({ checked: true, wrong: null });
       await this.runAll();

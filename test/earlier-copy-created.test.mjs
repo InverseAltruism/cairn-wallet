@@ -44,7 +44,7 @@ const cases = {
     const [file, kind] = caseArgs(), { idb, via } = await worker();
     let out;
     if (kind === "created") { const c = await via("create", PW), second = await via("addAccount"); out = { words: c.mnemonic, first: c.addr.toLowerCase(), second: second.addr.toLowerCase() }; }
-    else { const r = await via("restore", P12, PW), { digest, words } = await via("upgradeWords"); await via("checkWords", digest, words); out = { words, first: r.addr.toLowerCase() }; }
+    else { const r = await via("restore", P12, PW), { digest } = await via("upgradeWords"), words = await via("showWords", PW, digest); await via("checkWords", digest, words); out = { words, first: r.addr.toLowerCase() }; }
     writeFileSync(file, JSON.stringify([...idb.stores.get("kv")]));
     return out;
   },

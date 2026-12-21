@@ -280,7 +280,7 @@ export async function paymentUp(s, t) {
 export async function paymentAway(s, t) {
   const { page } = await popupOn(s, "b", s.world.away);
   const line = await until("the line under the balance", () => s.lineAt(page, "key-elsewhere"), (v) => v?.line === "KEY_ELSEWHERE_NOW", 120_000, 2_000);
-  t.check("the line under the balance says the account was upgraded somewhere else", line.text.startsWith(sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text), line);
+  t.check("the line under the balance says the account was upgraded in another wallet", line.text.startsWith(sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text), line);
   const before = await s.nodeBalance(s.world.away), seenBefore = (await s.activity(page)).filter((x) => x.txid).length;
   const r = await s.send(page, s.world.acct1, SMALL);
   t.check("the payment is refused with a sentence that says nothing was sent", refusalTexts().some((x) => r.line.startsWith(x)), r.line);
@@ -381,7 +381,7 @@ async function receive(s, t, name, addr, { history = [], line = null, label }) {
   t.check(`${label}: Receive shows the account's address`, sameAddr(at, addr), at);
   const above = await s.lineAt(page, "receive-elsewhere");
   if (line === null) t.check(`${label}: no line above the address`, above === null, above);
-  else t.check(`${label}: the line above the address says it was upgraded somewhere else`, above?.line === line && above.text.startsWith(sentenceOf(line, undefined, { height: s.stack.pqHeight.toLocaleString("en-US") }).text), above);
+  else t.check(`${label}: the line above the address says it was upgraded in another wallet`, above?.line === line && above.text.startsWith(sentenceOf(line, undefined, { height: s.stack.pqHeight.toLocaleString("en-US") }).text), above);
   return { shown, node: n1, above, history: rows.slice(0, 5), shots: await s.shot(page, `receive-${label}`) };
 }
 export const receiveOld = (s, t) => receive(s, t, "a", s.world.miner, { history: s.world.paidOld.map((x) => x.txid), label: "old" });
@@ -581,7 +581,7 @@ export async function machinesDrop(s, t) {
     t.check(`drop:${m} on: ${m}'s front names no key for Account 1, ${other.machine}'s names its record`, mine?.key === null && plain(theirs?.key?.txid ?? "") === plain(w.records[w.acct1].txid), { [m]: mine?.key ?? null, [other.machine]: theirs?.key ?? null });
     const seen = await screensOf(s, "a", w.acct1, `drop-${m}`);
     t.check(`drop:${m} on: no screen offers Account 1 a second record`, seen.offered === false, seen.row);
-    t.check(`drop:${m} on: no line says Account 1 was upgraded somewhere else`, seen.line === null, seen.line);
+    t.check(`drop:${m} on: no line says Account 1 was upgraded in another wallet`, seen.line === null, seen.line);
     const pay = await honestPayment(s, t, "a", w.acct1, w.miner, `drop:${m} on: a payment from Account 1`);
     const off = await flip(s, t, `drop:${m}`, "off");
     if (pay.txid) pay.mined = await s.mined(pay.txid);

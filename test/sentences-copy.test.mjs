@@ -5,7 +5,7 @@
 // without a line fails (4); a signer refusal without its own line fails (8); a first-run line against the rule fails (11);
 // an approval window line against the rule fails (12).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, lineOf, entryLine, onboardLine, approveLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, REVIEW, lineOf, entryLine, onboardLine, approveLine, reviewLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
@@ -16,7 +16,7 @@ const sentences = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).lengt
 // A line with variable parts is checked as shown with the sheet's example values and with long ones.
 // A host over 59 characters takes [A20] past 160; how a long name is shown is the server field's to decide. The example
 // host is not the sheet's node.example.org, whose "node" is a word the rule keeps out of the wallet's own text.
-const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027", height: "180,000", fee: "0.25 CSD", least: "0.00000001 CSD", key: "0x1a2b...9f0e" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027", height: "4,294,967,295", fee: "100 CSD", least: "0.0011 CSD", key: "0x1a2b...9f0e" }];
+const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027", height: "180,000", fee: "0.25 CSD", least: "0.00000001 CSD", key: "0x1a2b...9f0e", times: "9,900" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027", height: "4,294,967,295", fee: "100 CSD", least: "0.0011 CSD", key: "0x1a2b...9f0e", times: "1,000,000,000" }];
 // The owner's decided words, held to the rule except where named: [X19], the question on every save, decided
 // 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (a
 // draft for the owner, as the question it replaces was), have three sentences each, and the host is shown in full
@@ -131,11 +131,11 @@ check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody f
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
   && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them." && !/Confirmed/.test(UPGRADE.STATE_UNTIL));
 check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
-// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), and (11) those of the first run, the
-// restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), under the same rule, filled with short and long
-// parts.
+// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), (11) those of the first run, the
+// restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), and (13) the popup's own reviews' lead sentences
+// (REVIEW: Merge coins, popup-coins.ts), under the same rule, filled with short and long parts.
 const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f", start: 9981, end: 10000 };
-for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]]]) for (const k of Object.keys(table)) {
+for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]], ["13", REVIEW, reviewLine, [{ n: 2 }, { n: 512 }]]]) for (const k of Object.keys(table)) {
   const bad = [];
   for (const v of parts) {
     const t = fill(k, v);

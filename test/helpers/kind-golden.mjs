@@ -8,6 +8,7 @@
 // `--write` writes that fixture's `new` column from the callers as they stand and keeps its `old` column, what they
 // answered before they read the kind (cairn-wallet 6ce6760). The old `opens` and `kept` were made by this file run in a
 // copy of 6ce6760, with the key state's `binding` named `signWith` as it was there.
+import "./backup-host.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { PHRASE } from "./signrig.mjs";
 import { Wallet } from "../../src/core/wallet.ts";
@@ -19,6 +20,8 @@ import { markOf, rowOf } from "../../src/core/upgradelist.ts";
 import { deriveAccount } from "../../src/core/account.ts";
 import { DEFAULT_RPC } from "../../src/core/sources.ts";
 import { keyRecordExpiry } from "../../src/vendor/cairnx-spv.js";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+globalThis.fetch = async () => new Response("{}", { status: 503 });
 
 export const FIXTURE = new URL("../fixtures/account-kind-golden.json", import.meta.url);
 /** Every write to a store of this file once `WRITES.on`, as "<store> <key>" (test/accountkind-nowrite.test.mjs). */

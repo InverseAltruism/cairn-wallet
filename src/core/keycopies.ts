@@ -160,20 +160,30 @@ export class KeyCopies {
 /** What the copy of an earlier wallet brings back once its vault is gone (design section 3). `words`: the words a wallet is
  *  made again from, the newest the user entered in full and did not give up, else the first made here (a wallet that made
  *  its own words and was not upgraded: those words), null when it holds none (then new words are made, as "Create" makes
- *  them); `phrases`: how many sets of words it knew; `keys`: the accounts with a new private key
+ *  them); `phrases`: how many sets of words it knew; `ownWords`: whether one of them was the earlier wallet's own (typed in,
+ *  confirmed, or made here with an account of their own), not only the words of an upgrade never entered back; `wordsOwn`:
+ *  whether `words` is one of those own sets (typed words not confirmed are own, and are not what a wallet is made of); `sets`:
+ *  how many such sets it held that were not given up (more than one where two wallets' copies were joined); `keys`:
+ *  the accounts with a new private key
  *  it saved; `newOnly`: the accounts with a new key only; `fromWords`: the accounts whose old key a phrase it holds makes.
  *  `lost`: the accounts it names whose old private key was the vault's alone and that it holds no new key for: never
  *  upgraded, so not brought back. An account the copy never named is not in any of these. */
-export interface BroughtBack { words: string | null; phrases: number; keys: string[]; newOnly: string[]; fromWords: string[]; lost: string[] }
+export interface BroughtBack { words: string | null; phrases: number; ownWords: boolean; wordsOwn: boolean; sets: number; keys: string[]; newOnly: string[]; fromWords: string[]; lost: string[] }
 export function broughtBack(k: WalletKeys): BroughtBack {
   const checked = Object.values(k.phrases).filter((p) => p.mark === "checked" && isValidMnemonic(p.words)).sort((a, b) => b.at - a.at);
   // Words made here and not checked, oldest first: a wallet that made its words made them before any upgrade's.
   const madeHere = Object.values(k.phrases).filter((p) => p.made && p.mark === "unchecked" && isValidMnemonic(p.words)).sort((a, b) => a.at - b.at); // MUTATE_MADE_WORDS
   const made = new Set(Object.values(k.made).map((m) => m.addr)), keyed = (a: string) => a in k.secrets || made.has(a);
-  const own = Object.entries(k.origin);
+  const origins = Object.entries(k.origin);
+  // The earlier wallet's own sets of words: typed in, confirmed or given up, or made here with an account of their own;
+  // not an upgrade's words never entered back.
+  const own = Object.entries(k.phrases).filter(([d, p]) => !p.made || p.mark !== "unchecked" || Object.values(k.accounts).some((a) => typeof a.source === "object" && a.source.phrase === d)).map(([, p]) => p);
+  const words = checked[0]?.words ?? madeHere[0]?.words ?? null;
   return {
-    words: checked[0]?.words ?? madeHere[0]?.words ?? null, phrases: Object.keys(k.phrases).length, keys: Object.keys(k.secrets), newOnly: Object.keys(k.accounts),
-    fromWords: own.filter(([, o]) => o !== "own" && o.phrase in k.phrases).map(([a]) => a),
-    lost: own.filter(([a, o]) => (o === "own" || !(o.phrase in k.phrases)) && !keyed(a)).map(([a]) => a), // MUTATE_LOST
+    words, phrases: Object.keys(k.phrases).length, keys: Object.keys(k.secrets), newOnly: Object.keys(k.accounts),
+    ownWords: own.length > 0, wordsOwn: own.some((p) => p.words === words), // MUTATE_OWN_BY_COUNT
+    sets: own.filter((p) => p.mark !== "old").length, // MUTATE_SETS_WITH_OLD
+    fromWords: origins.filter(([, o]) => o !== "own" && o.phrase in k.phrases).map(([a]) => a),
+    lost: origins.filter(([a, o]) => (o === "own" || !(o.phrase in k.phrases)) && !keyed(a)).map(([a]) => a), // MUTATE_LOST
   };
 }

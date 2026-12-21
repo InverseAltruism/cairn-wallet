@@ -70,13 +70,13 @@ export function installFakeDom({ autoCreate = false } = {}) {
     if (!el && autoCreate) { el = new El(id); registry.set(id, el); }
     return el ?? null;
   };
-  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), addEventListener: () => undefined };
+  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), hasFocus: () => true, addEventListener: () => undefined };
   // approve.ts observes the request for its "more below" line; layout is not modelled here, so the observers never fire
   // (test/approve-layout-chrome.test.mjs measures the line in Chrome)
   class Unobserved { observe() { /* never fires */ } disconnect() { /* nothing to stop */ } }
   globalThis.MutationObserver = Unobserved;
   globalThis.ResizeObserver = Unobserved;
-  globalThis.window = { close: () => undefined };
+  globalThis.window = { close: () => undefined, addEventListener: () => undefined };
   globalThis.matchMedia = () => ({ matches: true });
   // no tokens: motion reads none (tokenMs is null), so no tween or delay runs
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });

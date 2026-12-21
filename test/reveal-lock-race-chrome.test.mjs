@@ -6,8 +6,10 @@
 //       locked screen, and the answer that comes after paints nothing.
 //   (3) the lock wipes a key typed into the import field and not yet added.
 //   (4) honest: with no lock, the words and the key are shown as before.
+//   (5) the lock wipes every password field of the page, by a loop over them, the removal box of an imported account
+//       among them.
 // Mutations (each red): MUTATE_PHRASE_AFTER_LOCK -> 1; MUTATE_REVEAL_AFTER_LOCK -> 1, 2; MUTATE_NO_LOCK_LISTENER -> 2;
-// MUTATE_FIELDS_KEPT_LOCKED -> 3.
+// MUTATE_FIELDS_KEPT_LOCKED -> 3, 5; popup-accounts.ts MUTATE_REMOVE_BOX_KEPT (the open removal step left) -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -91,6 +93,20 @@ try {
   await page.click(".act-more"); await page.click("#btn-export"); await page.fill("#reveal-pw", PW); await page.click("#btn-reveal-go");
   await page.waitForSelector("#reveal-out:not([hidden])", { timeout: 10_000 });
   check("(4) honest: Reveal key shows the key", (await page.textContent("#reveal-out")) === priv);
+  await page.click("#btn-reveal-close").catch(() => undefined);
+  // (5) every password field the page has, the removal box of an imported account drawn among them, given a value; then
+  // a lock: none keeps it. A field added later is in the loop without a change here.
+  const IMP = (await via("importAccount", "0x" + "49".repeat(32), "Imp")).addr.toLowerCase();
+  await page.evaluate(() => document.getElementById("btn-lock").click()); await page.waitForSelector("#view-locked:not([hidden])", { timeout: 10_000 });
+  await unlock();
+  await page.click(".act-more"); await page.click("#btn-accts");
+  await page.click(`[data-open="${IMP}"]`); await page.click(`[data-remove="${IMP}"]`);
+  await page.waitForSelector(".acct-remove-pw", { timeout: 5_000 });
+  const typed = await page.evaluate(() => { const l = [...document.querySelectorAll("input[type=password]")]; for (const e of l) e.value = "typed-password-5"; return l.map((e) => e.id || e.className); });
+  await page.evaluate(() => document.getElementById("btn-lock").click()); await page.waitForSelector("#view-locked:not([hidden])", { timeout: 10_000 });
+  const kept = await page.evaluate(() => [...document.querySelectorAll("input[type=password]")].filter((e) => e.value !== "").map((e) => e.id || e.className));
+  check(`(5) the lock wipes every password field (${typed.length} given a value, the removal box among them: ${typed.includes("acct-remove-pw")}; still holding one: ${kept.join(", ") || "none"})`,
+    typed.includes("acct-remove-pw") && typed.length >= 9 && kept.length === 0);
   check(`no error on the page (${errors.join("; ")})`, errors.length === 0);
   await ctx.close();
 } finally { globalThis.fetch = origFetch; await browser.close(); }

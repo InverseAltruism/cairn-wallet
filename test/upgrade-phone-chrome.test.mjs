@@ -59,8 +59,9 @@ try {
     const low = lowest(await page.evaluate(contrasts, ".u-hero *"));
     check(`${t}: (2) the band's text at 4.5 to 1 or more (${low.text} ${low.ratio})`, low.ratio >= 4.5);
     await page.click('.u-row:has-text("Shop")');
-    await act(page, "words"); await on(page, "Save these 24 words"); await state(page, "the words");
-    const { words } = await w.upgradeWords(); await act(page, "saved"); await on(page, "Enter your 24 words"); await state(page, "the copy");
+    await act(page, "words"); await on(page, "Save these 24 words"); await page.waitForSelector("#u-pw"); await state(page, "the words' password");
+    await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word"); await state(page, "the words");
+    const words = (await page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" "); await act(page, "saved"); await on(page, "Enter your 24 words"); await state(page, "the copy");
     await page.fill("#u-copy", words.split(" ").reverse().join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong"); await state(page, "a wrong copy");
     // the run, held while its picture is taken
     let go; const gate = new Promise((r) => { go = r; }), real = w.upgradeAccount.bind(w);
@@ -85,7 +86,8 @@ try {
     // a raised price
     const p = await upgradeWorld(PHRASE, { pw: PW }), dear = await openWalletPage(browser, "upgrade", {}, { ...opts, wallet: p.w });
     await unlock(dear.page); await on(dear.page, "Choose your accounts"); await act(dear.page, "words"); await on(dear.page, "Save these");
-    const pw = (await p.w.upgradeWords()).words; await act(dear.page, "saved"); await on(dear.page, "Enter your");
+    await dear.page.fill("#u-pw", PW); await dear.page.keyboard.press("Enter"); await dear.page.waitForSelector(".seed-word");
+    const pw = (await dear.page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" "); await act(dear.page, "saved"); await on(dear.page, "Enter your");
     p.st.price = 400_000; await dear.page.fill("#u-copy", pw); await act(dear.page, "enter"); await on(dear.page, "Nothing was upgraded"); await state(dear.page, "a raised price");
     await dear.ctx.close();
     // no wallet, and the help page

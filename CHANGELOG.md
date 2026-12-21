@@ -2,6 +2,26 @@
 
 ## 0.4.1 (unreleased)
 
+- After "Bring it back", the page says an earlier wallet's words are back only when the wallet uses them. Where they had
+  been typed in and never confirmed, it said so while Recovery phrase held new words.
+- The approval window's 700 ms floor also follows a window that comes back by means other than the wallet's own raise:
+  shown again after it was minimised or hidden, resized, or moved. Another extension, with no permission at all, could
+  minimise, restore and place the window or shrink it until the recipient was out of view, with Approve live at once
+  for a click aimed elsewhere. A window that nobody moves takes the user's click as before.
+- The end of the upgrade's run shows the red line for a fee above 1 CSD before "Continue with this fee", as Send, Merge
+  coins and the approval window do. The notice of a changed fee is amber in the popup too. Settings says to lock the
+  wallet when you leave the computer.
+- The floor also follows a window that lost the focus and gets it back. A site could open its own popup window over the
+  approval window on the first click of a double click and close it before the second, which then landed on a live
+  Approve. A user who comes back to the window by clicking Approve itself now has that click dropped while the window
+  says both buttons wait 700 ms.
+- The floor also follows a window that never had the focus while it loaded: a site's own window opened in the first
+  tenth of a second took it unheard, and the second click of a double click was still taken as Approve. A press while the
+  floor runs starts it again: a user clicking about six times a second could outlast it.
+- A page's request whose parameters are longer than 256 KiB as UTF-8 JSON is answered `BAD_REQUEST` before it is
+  queued, and no window opens. The queue counted requests, not bytes: five sends carrying 8 MiB each were queued, and
+  each read of the queue by the approval window and the popup took almost two seconds. The longest send the wallet
+  signs, to 500 recipients, is about 37 KiB.
 - Sign in with CSD by the account's key. A site that passes `newKey: true` to `signInWithCsd` gets the new form
   `{ account, message, chainId, pub32, sig }` from an upgraded account or one made by Create (an SLH-DSA signature
   under the sign-in context, which is no transaction signature), and the old form from an account whose key is still
@@ -38,7 +58,7 @@
   `MIN_OUTPUT_VALUE`), with "A payment must be at least 0.0001 CSD. Enter a larger amount."; it used to pass Review and
   fail at Confirm with the general line. Below the upgrade, and when the height cannot be read, Review asks nothing of
   the amount; an amount exactly at the floor reaches Review.
-- Merge coins on an account upgraded somewhere else says what Send's Max says ("... was upgraded somewhere else. This
+- Merge coins on an account upgraded in another wallet says what Send's Max says ("... was upgraded in another wallet. This
   wallet can't spend it.") when its sheet opens, and keeps Confirm down; it used to offer Confirm and then say "This
   wallet could not find this address's new key". An account whose new key the network does not name gets Max's line
   for it the same way.
@@ -46,6 +66,29 @@
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
   epochs, are behind a Details button, closed on every request; a warning is never behind it.
+- At a phone's width (360 to 430 px) every control answers a 44 px tap: buttons are 44 px high, and a smaller pill,
+  icon, tab, link or the sheets' close button keeps its look with a tap area that reaches 44 px. The field for words
+  or a private key (Accounts, the upgrade's page, the restore) spaces its label, field and button and writes its answer
+  at the notes' size; the Accounts sheet's address field likewise. The text under an outcome's Details is no longer
+  under 11 px. The popup's own reviews (a send, a token send, a name's renewal, Merge coins) lead with the approval
+  window's sentence for what Confirm signs over a large figure ("Send 0.5 CSD to 0x313131…3131.", "Merge 3 coins into
+  one."); Merge coins puts what comes back first. A list tab, a picker and the approval window's Details come in with a
+  short motion, still under reduced motion. The approval window's buttons are 44 px and stand where they stood. A tap
+  meant for one control no longer lands on another: a sheet's close button takes no tap from what scrolls under its
+  head, Max takes none from the amount, an outcome's Details none from the sheet behind its line, and the request band's
+  buttons, the pickers' rows, Refresh and the approval window's Details each answer a whole 44 px tap. An outcome's
+  button ("Review with this fee", "Merge coins now") stands under its line and Details.
+- A coin list from a server with an entry that is not a coin (a null, a number) is taken as a bad answer and the next
+  server is asked; Send, Review and Max used to stop with an internal error.
+- After every server refused a payment for its own price, the wallet offers their price only up to the most it pays for
+  that payment (the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD); past that it says the network asks
+  more and offers no fee. A fee above 1 CSD comes with a red line above the button, "The fee is 99 CSD, at least 9,900
+  times the usual 0.01 CSD. Agree only if you expect it.", in Send's review, in Merge coins and in the approval window,
+  where the buttons then read "Send anyway" or "Sign anyway" and "Cancel".
+- The height a payment is signed for no longer rests on the main server alone: when its tip and the wallet's own
+  headers put the next block below the upgrade height, the other two servers' tips that come within 1.5 s are weighed,
+  and one past it wins. A main server behind the chain no longer stops a post-quantum account's payments, nor gets an
+  upgraded account's payment signed with its old key.
 - "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
   words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
   upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),
@@ -74,8 +117,15 @@
   and did not give up, whether or not its own search had finished. New words where it held no confirmed words, and an
   upgrade's words never entered back, make a wallet as "Create" makes one, and its page looks through every other set of words it held before [Continue]; its count of accounts back leaves
   out the account it made, and says nothing when none came back. Where accounts came back beside the made one, the
-  first of them opens, and no name is given twice. A copy that held no recovery phrase (a wallet of a private key, or one of
-  0.3.7 not upgraded whose copy a change wrote) says so, and that the earlier phrase restores its accounts. The backup after "Create" says what its private key opens,
+  first of them opens, and no name is given twice, by the bring-back or by the search after it; the same copies give the
+  same list and names whichever the store lists first, and an account a copy kept off its list stays off. Where the
+  copies held more than one set of the earlier wallets' own words, the page says the wallet now uses one of them, which
+  Recovery phrase shows. A copy that held none of the earlier wallet's own words (a wallet of a
+  private key, or one of 0.3.7 whose copy a change or the upgrade's words step wrote) says so, and that the earlier
+  phrase restores its accounts. The
+  first run's buttons (Create, Restore, a private key's [Continue], [Bring it back]) take no second press while their
+  call runs, so a double click makes one wallet and no "wallet already exists" line is drawn over it. A lock wipes the
+  password typed into an account's removal box, as it wipes the other password fields. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another
@@ -92,6 +142,24 @@
   and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
   another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
   again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- Through the wallet's screens the upgrade's 24 words are shown only against the password, as Recovery phrase and Reveal
+  key are: the words' step has a password field ("Enter your password to see the words. They open the accounts you
+  upgrade."), the wrong password gets the answer, the count and the wait of the wallet's other doors, and the wallet
+  takes a copy of the words only after this session showed them against the password, until the copy is taken or the
+  wallet locks. An unlocked wallet used to hand the new words to its pages and take their copy with no password, so
+  whoever sat at it, using its screens, could see the words or upgrade the accounts onto words he had read. One entry
+  per upgrade: further accounts upgraded onto words already entered ask nothing, since nobody can type a copy of words
+  he was not shown. "Show the words again" asks the password again. What is signed, the order of the steps and the fee
+  are unchanged. Asked while the wallet is locked, the words and the upgrade's sum answer that it is locked
+  (`WALLET_LOCKED`), as Reveal key does; they said "this wallet does not know these words". The password guards the
+  screens; someone with the browser's developer tools on an unlocked wallet is stopped only by locking it (SECURITY.md).
+- A wallet brought back from the browser's forced copy just after "upgrade sent", before the wallet had read the
+  accounts' keys again, said "They were not upgraded" of imported accounts it had just upgraded and listed them only
+  after Find accounts. What makes a record's key is now kept with the record before it is signed, so they come back
+  at once with their new key and are not named. A failed write of it only warns; the record is sent as before. An
+  account whose record was made and then refused or never sent comes back the same way, with a new key the network
+  does not name; the upgrade page's line for it now ends "If its upgrade was not sent, enter its own private key under
+  Accounts."
 - The old words and the old private key of an upgraded account are needed for one day after its upgrade is confirmed
   (720 blocks), not until "Confirmed": the account list keeps its line to keep them, and Reveal key the old key below
   the new one, until then. The account list says "Not upgraded" for an account that is not, from the switch-on height on.
@@ -143,7 +211,7 @@
   account with a new key only whose address the network names no key for (its record still waiting or taken back, or
   the key's own new-form address) is refused with its own code, `KEY_NOT_NAMED`, in place of "try again in a moment",
   says so above the address in Receive and in Reveal key, and shows no ring. One machine alone naming a key the wallet
-  does not make no longer reads "upgraded somewhere else": a soft line under the balance and in Reveal key says "One
+  does not make no longer reads "upgraded in another wallet": a soft line under the balance and in Reveal key says "One
   server says another key holds this address. Checking." until a second server or the wallet's own headers disagree,
   or two servers agree; nothing is refused for it, payments are signed as before. Neither a confirmation the wallet
   kept nor the wallet's own record still waiting stands against it ("Upgrading" no longer stays for good): it reads
@@ -255,7 +323,7 @@ Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carrie
 - From the fork height a block reward can be spent 100 blocks after it was mined, and the servers leave it out of the
   balance until then. The wallet shows the sum that waits under the balance. When the main server cannot serve a miner's
   payment, such a reward no longer reads as a payment under way, so the second server is asked.
-- The wallet says when one of its accounts, open or not, was upgraded somewhere else, that is, given a new key its
+- The wallet says when one of its accounts, open or not, was upgraded in another wallet, that is, given a new key its
   recovery phrase does not make: under the balance, and above the address in Receive. It finds them in the network's
   public list of key records, which it reads whole, and asks for an account's key only when the list names it. An account named
   that way stays named after a reading from your own node that is still syncing.

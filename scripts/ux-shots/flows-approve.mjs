@@ -8,9 +8,10 @@ import { APPROVE_FRAME_PX, APPROVE_WINDOW } from "../../src/approve-window.ts";
 import { freshWorld, via, wallet, PW } from "./world.mjs";
 import { PHRASE } from "../../test/helpers/signrig.mjs";
 import { commitmentOf, keyOfPhrase } from "../../src/core/newkeys.ts";
-import { later, loaded, press } from "./flows-popup.mjs";
+import { changed, later, loaded, press } from "./flows-popup.mjs";
+import { WIDTH } from "./shooter.mjs";
 
-const VIEW = { width: APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX };
+const VIEW = { width: WIDTH ?? APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX };
 const O = "https://cairn-substrate.com", D = "https://dapp.example";
 const RCPT = "0x" + "31".repeat(20), R2 = "0x" + "32".repeat(20), R3 = "0x" + "33".repeat(20), LOOK = "0x313131" + "9".repeat(30) + "3131";
 const PID = "0x" + "cd".repeat(32), T = cx.TREASURY_ADDR;
@@ -64,6 +65,18 @@ async function requests(walk) {
   await one(walk, "06c-signin-upgraded-old-site", "signInWithCsd() without newKey, for an upgraded account (the old form, the site's line)", O, "signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10" });
   wallet.keyBinding = kept;
   await one(walk, "07-send-first-time", "send() to an address never paid", D, "send", { to: RCPT, amount: 150_000_000, fee: 1_000_000 });
+  // FEE_CHANGED at Approve (the settled fee above the one the rows showed): [FEE_NOW] above the request, Approve again
+  {
+    const answer = dapp(D, "send", { to: RCPT, amount: 150_000_000, fee: 1_000_000 });
+    await early(answer);
+    const { page, ctx } = await walk.open("approve", { viewport: VIEW, worker: changed("resolve", async () => ({ ok: true, result: { ok: false, code: "FEE_CHANGED", done: false, fee: 3_000_000, error: "the fee changed since the review; nothing was signed" } }), { once: true }) });
+    await page.waitForFunction(() => document.getElementById("btn-approve")?.disabled === false, null, { timeout: 20_000 });
+    await page.click("#btn-approve");
+    await page.waitForFunction(() => /0\.03 CSD/.test(document.getElementById("req")?.textContent ?? "") && !!document.querySelector("#req > .check.caution"), null, { timeout: 20_000 });
+    await page.waitForFunction(() => document.getElementById("btn-approve")?.disabled === false, null, { timeout: 20_000 });
+    await walk.shot(page, "approve", "07b-send-fee-now", "send() whose fee rose between the rows and Approve: the line above the request, the new fee in the rows", { settle: 900 });
+    await page.click("#btn-reject"); await early(answer, 15_000); await ctx.close();
+  }
   await one(walk, "08-send-three", "send() to three recipients", D, "send", { outputs: [{ to: RCPT, value: 100_000_000 }, { to: R2, value: 200_000_000 }, { to: R3, value: 300_000_000 }], fee: 1_000_000 });
   await one(walk, "09-send-large-fee", "send() with a fee past the warning line", D, "send", { to: RCPT, amount: 10_000_000, fee: 60_000_000 });
   await one(walk, "10-send-short", "send() of more than the balance", D, "send", { to: RCPT, amount: 900_000_000, fee: 1_000_000 });

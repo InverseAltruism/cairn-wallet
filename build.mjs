@@ -10,19 +10,23 @@ import { NEVER_FETCHED, hostCoverage, localNodeOf, loopbackMismatch, sourceHosts
 import { appendFileSync, cpSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
 // F12 tripwire: the popup-isolation argument rests on the extension having NO external message
-// surface. Fail the build HARD if anything re-introduces one, so the assertion in background.ts
-// can never quietly become load-bearing-but-false. (Mirrored as a test in extension-boundary.ts.)
+// surface. Fail the build HARD if any of these names is written in the source or the manifest, and again if one is in
+// a built file, where the bundler has folded a split string ("onMessage" + "External") and the manifest has been
+// re-serialized (an escaped key unescaped), and where code from node_modules is included. A name computed at run time
+// still passes both scans; review is the fence for that (test/build-host-tripwire.test.mjs; mirrored on the source in
+// extension-boundary.ts).
 // onConnectExternal is the PORT-based sibling of onMessageExternal: both are external-message entrypoints
 // enabled by externally_connectable, and either one re-opens the surface the popup-isolation argument
 // rests on. B8w adds it so a future port-based external listener is a hard build failure too.
 const FORBIDDEN = ["externally" + "_connectable", "onMessage" + "External", "onConnect" + "External"]; // split so this guard never self-trips
-for (const dir of ["src", "public"]) {
+function abortOnExternalSurface(dir, what) {
   const walk = (p) => { for (const e of readdirSync(p)) { const f = p + "/" + e; if (statSync(f).isDirectory()) walk(f); else {
     const txt = readFileSync(f, "utf8");
-    for (const bad of FORBIDDEN) if (txt.includes(bad)) { console.error(`✗ build aborted: forbidden external-message surface "${bad}" found in ${f}`); process.exit(1); }
+    for (const bad of FORBIDDEN) if (txt.includes(bad)) { console.error(`✗ build aborted: forbidden external-message surface "${bad}" found in ${what} ${f}`); process.exit(1); }
   } } };
   walk(dir);
 }
+for (const dir of ["src", "public"]) abortOnExternalSurface(dir, "the source file");
 
 // package.json is the only place the release version is written. The build stamps it into
 // dist/manifest.json and into window.cairn (esbuild define), so the shipped copies cannot drift
@@ -178,6 +182,8 @@ if (existsSync("public/icons")) {
   _mkdirSync(`${OUT}/icons`, { recursive: true });
   for (const f of SHIP_ICONS) if (existsSync(`public/icons/${f}`)) cpSync(`public/icons/${f}`, `${OUT}/icons/${f}`);
 }
+abortOnExternalSurface(OUT, "the built file");
+console.log(`✓ no external-message surface in ${OUT}/`);
 console.log(profile
   ? `✓ built ${OUT}/: start it only through the walk's launcher, node scripts/walk/launch.mjs (docs/TESTING.md, "The test build"); loaded any other way it reads from the real hosts`
   : `✓ built ${OUT}/: load it unpacked in chrome://extensions (Developer mode → Load unpacked → ${OUT}/)`);

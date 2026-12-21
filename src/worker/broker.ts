@@ -111,6 +111,11 @@ const READ_ONLY_METHODS = POPUP_READS;
 // and reject the excess with a clear {ok:false} (never queue it); the page is told to clear its backlog.
 const MAX_PENDING_GLOBAL = 32;
 const MAX_PENDING_PER_ORIGIN = 5;
+// A page's request whose parameters are longer than this as UTF-8 JSON is refused before it is queued: the approval
+// window and the popup read the whole queue at every poll. The longest request the wallet can sign, a send to 500
+// recipients, is about 37 KiB (test/background-queue-caps.test.mjs measures it).
+const MAX_REQUEST_BYTES = 256 * 1024;
+const requestBytes = (params: unknown): number => new TextEncoder().encode(JSON.stringify(params ?? null)).length;
 // Each raise re-arms the request on screen (BrokerShell.raiseApproval; the extension's focusApprovalWindow turns both
 // buttons off for 700 ms), so a page repeating a refused fill could hold another site's painted request off and keep
 // pulling the window forward. A refusal raises at most once per REFUSED_RAISE_GAP_MS, whichever site sends it (a
@@ -306,6 +311,8 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
   // `connected`: the origin is a connected site (in the consent map, as emitConnected and getPermissions read it).
   function queueDappRequest(origin: string, method: string, params: any, connected = false): Promise<any> {
     if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
+    const bytes = requestBytes(params);
+    if (bytes > MAX_REQUEST_BYTES) return Promise.resolve({ ok: false, code: "BAD_REQUEST", error: `the request's parameters are ${bytes} bytes; the wallet takes at most ${MAX_REQUEST_BYTES}` });
     // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
     // function the signer refuses it with (core/prequeue.ts).
     const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);

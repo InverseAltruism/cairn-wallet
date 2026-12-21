@@ -1,6 +1,6 @@
 # Cairn Wallet: Privacy Policy
 
-_Last updated: 2026-11-30_
+_Last updated: [release date]_
 
 Cairn Wallet ("the extension") is a non-custodial browser wallet for the Compute Substrate (CSD) network. The
 short version: **the extension does not collect, transmit, sell, or share your personal data, and your keys never
@@ -20,8 +20,8 @@ your own device:
   your password (PBKDF2-SHA256, 600,000 iterations). The unencrypted phrase and keys exist only in memory while the
   wallet is unlocked (the key that opens the vault is held in the browser's session storage, which Chrome keeps in
   memory and does not write to its profile), and are dropped from memory on lock, including the 15-minute idle
-  auto-lock. Recovery phrases and private keys for upgraded accounts are sealed the same way and kept twice, the second
-  time in IndexedDB, against a power cut.
+  auto-lock. Every recovery phrase the wallet has known, a new wallet's too, and every new key you entered as a private
+  key are sealed the same way and kept twice, the second time in IndexedDB, against a power cut.
 - Your **public account list** (addresses and labels).
 - Your **local transaction history and sealed-claim records**, keyed by address.
 - Your **settings**, and a cache of block headers used to verify `.csd` names (in IndexedDB).

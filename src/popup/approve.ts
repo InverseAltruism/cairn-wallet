@@ -1,7 +1,7 @@
 // MetaMask-style approval window: opened by the background when a site calls
 // window.cairn.*. Unlock if needed, review the request, approve/reject. Closes
 // itself when the queue is empty. The pure "what am I signing?" formatters live in ./clearsign (unit-tested).
-import { describe, debitOf, costBlock, fmtCsd, sendQuoteOf, shownFeeOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
+import { describe, debitOf, costBlock, fmtCsd, sendQuoteOf, shownFeeOf, highFeeCheck, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
 import { nameActApproveGate, nameRecordCaution, otherDefaultTrade, readNameRecord, readNameRecordChecked, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN, SCORE_CANCEL } from "../core/cairnx.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
@@ -70,7 +70,8 @@ let current: any = null;
 // its cost rows show no less than that fee. `shownFee`: the fee this request's cost rows show now, which Approve passes
 // on as the most the send may pay (background.ts shownFeeFor).
 // `away`: the account on screen is one this wallet cannot sign for now (fillAway).
-const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true; feeNow?: number; shownFee?: number }>();
+// `highFee`: the fee this paint shows is past MAX_ASKED_FEE: [FEE_HIGH] is on it and the buttons read "Sign anyway"/"Cancel".
+const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true; feeNow?: number; shownFee?: number; highFee?: boolean }>();
 const rs = (id: string) => { let v = reviewState.get(id); if (!v) { v = {}; reviewState.set(id, v); } return v; };
 let renderedId: string | null = null; // only rebuild the request view when the request changes
 // The request whose "could not show" card (render's catch) is the request view now, or null. It describes the screen,
@@ -249,10 +250,14 @@ async function render() {
 // The reservation confirm step: after RESERVATION_UNCONFIRMED the request is painted again with the warning, and
 // Approve/Reject become "Sign anyway"/"Cancel". The warning goes first, above the fold. Part of the rebuild, so an unlock repaint keeps it.
 // A reveal after SEAL_UNPROVEN is painted the same way, with [Q5] and "Reveal anyway"/"Cancel".
+// A fee past MAX_ASKED_FEE is painted with [FEE_HIGH] first and "Sign anyway"/"Cancel" (labels only, as for a name caution).
 function paintUnconfirmed(id: string) {
   const u = rs(id).unconfirmed, seal = rs(id).sealCaution === true, held = rs(id).heldCaution === true, feeNow = rs(id).feeNow;
+  const high = current?.id === id ? highFeeCheck(shownFeeOf(current)) : null;
   warnedFor = u || seal || held ? id : null;
+  rs(id).highFee = high !== null;
   paintLabels(id);
+  if (high) $("req").insertAdjacentHTML("afterbegin", checkRow(high));
   if (feeNow !== undefined) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("FEE_NOW", "FEE_CHANGED", { fee: fmtCsd(feeNow) })) }));
   if (held) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("SIGN_HELD")) }));
   if (u) $("req").insertAdjacentHTML("afterbegin", reservationUnconfirmedHtml(u));
@@ -261,7 +266,7 @@ function paintUnconfirmed(id: string) {
 // A request whose paint carries a warning to acknowledge (the confirm step, or a name record's caution) has "Sign anyway"
 // and "Cancel", the safe choice with the filled `primary` style; the order is unchanged. Labels only: which button works
 // and when is the latch's and the gates' (armButtons, applyNfin).
-const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true || reviewState.get(id)?.sealCaution === true || reviewState.get(id)?.heldCaution === true;
+const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true || reviewState.get(id)?.sealCaution === true || reviewState.get(id)?.heldCaution === true || reviewState.get(id)?.highFee === true;
 function paintLabels(id: string) {
   const ack = acknowledges(id);
   const labels = reviewState.get(id)?.sealCaution ? { approve: REVEAL_ANYWAY, reject: ACKNOWLEDGE_LABELS.reject }
@@ -861,15 +866,52 @@ $("btn-unlock").addEventListener("click", async () => {
   const pw = $("unlock-pw") as HTMLInputElement;
   try { await call("unlock", pw.value); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } finally { pw.value = ""; } // MUTATE_PW_KEPT
 });
-$("btn-approve").addEventListener("click", () => { if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true); });
+// The painted request arms again (armButtons: both buttons off for the floor) whenever the window may have come back
+// under a click aimed at something else: the wallet's own raise, the document shown again, the window resized or
+// moved, which any other extension can do with no permission through the browser's windows API, and the focus given
+// back to a window that lost it. A request still being painted
+// arms when its paint ends. A window that kept the focus and did not move takes the user's click at once.
+function rearmPainted(): void {
+  if (current && renderedId === current.id && armedPaintGen === paintGen) armButtons();
+}
+// The window's place and size at the last look, read on a short timer and again in Approve's click handler, so a move
+// between two looks re-arms before that click is taken.
+const PLACE_LOOK_MS = 100;
+const placeNow = (): string => `${window.screenX},${window.screenY},${window.outerWidth},${window.outerHeight}`;
+let placeSeen = placeNow();
+function placeMoved(): boolean {
+  const now = placeNow();
+  if (now === placeSeen) return false;
+  placeSeen = now;
+  return true;
+}
+setInterval(() => { if (placeMoved()) rearmPainted(); }, PLACE_LOOK_MS);
+window.addEventListener("resize", () => { placeMoved(); rearmPainted(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rearmPainted(); });
+// A window that lost the focus re-arms when it gets it back: one another window covered and then uncovered (a site's own
+// popup closed between the two clicks of a double click) changes neither place nor size. A user who comes back to the
+// window by clicking Approve itself has that click dropped and clicks again once the floor has run. A window that has
+// not had the focus when this runs counts as one that lost it: another window took it while this page was loading, and
+// that blur came before anything here listened.
+let focusLost = !document.hasFocus();
+window.addEventListener("blur", () => { focusLost = true; });
+window.addEventListener("focus", () => { if (!focusLost) return; focusLost = false; rearmPainted(); });
+// A press while the floor runs starts it again, so that fast clicking which began on another window cannot outlast it.
+// Not once the floor has run: from then on a button is off for a reason of the request itself.
+document.addEventListener("pointerdown", () => {
+  if (approveArmedGen === -1 && ($("btn-approve") as HTMLButtonElement).disabled && ($("btn-reject") as HTMLButtonElement).disabled) rearmPainted();
+}, true);
+$("btn-approve").addEventListener("click", () => {
+  if (placeMoved()) rearmPainted();   // turns Approve off, so the check below drops this click
+  if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true);
+});
 $("btn-reject").addEventListener("click", () => { if (!($("btn-reject") as HTMLButtonElement).disabled) resolve(false); });
 // The background raises this window only after this answer (background.ts focusApprovalWindow), so the painted request
-// re-arms before the raise can put Approve under a click meant for another window. A request still being painted arms
-// when its paint ends. A focus the user gives the window is not a raise and re-arms nothing. Only the extension's own
-// tabless contexts are heard; a content script's sender carries its tab.
+// re-arms before the raise can put Approve under a click meant for another window. Only the extension's own tabless
+// contexts are heard; a content script's sender carries its tab.
 chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (v: unknown) => void) => {
   if (m?.kind !== APPROVE_REARM || sender?.id !== chrome.runtime.id || sender?.tab) return;
-  if (current && renderedId === current.id && armedPaintGen === paintGen) armButtons();
+  rearmPainted();
   reply({ ok: true });
 });
 // Follow a theme chosen in the popup's Settings while this window is open (theme.js, loaded by approve.html).

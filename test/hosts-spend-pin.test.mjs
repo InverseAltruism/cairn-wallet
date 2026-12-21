@@ -109,8 +109,10 @@ nextMinute();
 w = await wallet();
 route(nodeOf([A]), nodeOf([A]));
 r = await w.send(RCPT, 1e8, 1e6);
-check(`P5: both healthy: the send reads only the main host (${log.filter((e) => e.host === "backup" && !e.u.endsWith("/tx/submit")).length} reads at the second host) and is sent`,
-  r.ok === true && log.filter((e) => e.host === "backup" && !e.u.endsWith("/tx/submit")).length === 0 && srcReads("main") >= 1);
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const backupReads = () => log.filter((e) => e.host === "backup" && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip")).length;
+check(`P5: both healthy: the send reads only the main host (${backupReads()} reads at the second host) and is sent`,
+  r.ok === true && backupReads() === 0 && srcReads("main") >= 1);
 
 // ── P6: consolidate pins the same way ──
 nextMinute();

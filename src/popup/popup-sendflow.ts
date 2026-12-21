@@ -197,7 +197,7 @@ export function sendRefused(f: SendFlow, r: any, asked?: (fee: number) => void, 
   // TOO_MANY_INPUTS: the remedy is one click away; surface it as an action, not a breadcrumb
   // in a toast that fades mid-read (Plans/66 B5).
   if (o.key === "R4_ASKED" && asked) return msgAction(text, ASKED_BUTTON, () => asked(r.askedFee), "err", o.details);
-  if (o.key === "FEE_NOW" && feeNow && Number.isSafeInteger(r.fee)) return msgAction(text, ASKED_BUTTON, () => feeNow(r.fee), "err", o.details); // MUTATE_FEE_NOW_NO_REVIEW
+  if (o.key === "FEE_NOW" && feeNow && Number.isSafeInteger(r.fee)) return msgAction(text, ASKED_BUTTON, () => feeNow(r.fee), "err warn", o.details); // MUTATE_FEE_NOW_NO_REVIEW
   if (o.key === "S8") return msgAction(text, "Merge coins now", () => { void openConsolidatePanel(true); }, "err", o.details);
   msg(text, o.cls, undefined, o.details);
 }

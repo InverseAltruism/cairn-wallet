@@ -200,7 +200,7 @@ try {
   me = third; await via("switchAccount", me);
   st.coins[me] = [mkCoin(3e8, 1, {}, me)];
   // A wallet of 12 words upgrades onto 24 new ones, entered again in full.
-  const { digest, words: fresh } = await via("upgradeWords"); await via("checkWords", digest, fresh);
+  const { digest } = await via("upgradeWords"), fresh = await via("showWords", PW, digest); await via("checkWords", digest, fresh);
   const click = (await via("upgradeFees", digest, [me])).click, sent = await via("upgradeAccount", me, click);
   check(`(7) setup: the record of the open account sent (${sent.ok ? "sent" : sent.code})`, sent.ok === true);
   st.a1[me] = OTHER;

@@ -57,14 +57,18 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `fill-name-lease.test.mjs` | a name offer whose window passes the default lease (epoch 9,826), through the real `liveFillSpvSource` and `verifyFillSpv` against the vendored `resolve()` over the name's whole history: a renewed name accepted by both, a name renewed twice offered a term further, an offer inside the default lease; an expiry past 100 terms refused by the proof |
 | `keystate-restart.test.mjs` | a loopback node's key state kept in the session's storage across a worker restart (the first payment of the new worker signed with the key read before it), deleted by reset, none in the wallet's storage; a [Continue] read a lock ended keeps nothing |
 | `sign-locktime.test.mjs` | every transaction signed carries locktime 0 but the binding's key record: `signTx` refuses 700, 1 and 2^32 - 1 with `SIGN_FAILED` before its signer is asked, and the engine on a copy of node.ts whose builder writes 700 refuses before the spender derives a key; a record with K and no record of the binding, one with another commitment, a transaction that is no key record with K, a Propose in another topic with K and the record with another locktime each refused before the signer is asked; locktime 0, and the binding's own record with K (through `signTx` and `node.ts` `keyRecord`), sign; the record with another text, an expiry of 2^32 and a negative expiry refused, 2^32 - 1 signed; the binding transaction vector with K 700 (279 bytes, txid, sighash) through the wallet's codec and `signTx`, and refused without the binding's record |
-| `raised-price.test.mjs` | a payment every server refuses for its price: what they ask now by its size, the send sheet's line and its button, the review and the signature with that fee |
+| `raised-price.test.mjs` | a payment every server refuses for its price: what they ask now by its size, the send sheet's line and its button, the review and the signature with that fee; a price past the wallet's own fee cap offered nothing (R4_OVER); the merge sheet's red line above 1 CSD |
 | `recordtag.test.mjs` | the marker in a key record's fee against the values of a second program (`fixtures/record_tag.py`), which is run again where python3 is there |
 | `upgrade.test.mjs` | the upgrade of an account through the real Wallet: one record per account on one approval, in the old form, taken by the node's rules, confirmed 6 deep and proven, after a restart too; nothing below H by the wallet's own headers, with no fresh answer, for words not entered or not on the disk; made again when unclear or expired; a lock, another server, other words or a reset meanwhile; the least an account needs at every marker |
 | `upgradelist.test.mjs` | the upgrade's list: each state's one reason, what an account left out keeps, what opens each account before and after, the words known, ten accounts through the real Wallet read a few at a time |
 | `upgrade-entry.test.mjs` | the upgrade's entry and the account list's state: the marks and the ring (none while checking); no card for an empty wallet or below H (no key read then), one once the open account can pay, the others as last seen; a popup open of ten accounts names the open one alone, with as many requests as one of one account; removal of an account under way only against the password, another as before |
 | `upgrade-flow.test.mjs` | the upgrade's page without its document on the real Wallet: a click sends only what the screen showed (two tabs, words checked under the page, a click without the sum or with another one, its later records), the words leave the state at each step, and a raised price walked through the real worker |
-| `upgrade-page-chrome.test.mjs` | the upgrade's page in Chrome with the real Wallet: the list and its reasons, the words, a wrong copy, the exact sum the run then pays, the accounts left out by name, the run, what opens what, a closed page, a lock, a raised price, the wallet's own 24 words against the password, both themes at two widths; the list's re-read keeps shown words, leaving the page empties it, the clipboard written over, the theme followed |
+| `upgrade-words-password.test.mjs` | an upgrade's words reach a page only against the password: through the real worker no method of the popup's table or the provider's, called with no password, answers them or which places of a copy are wrong; the page's calls with no password send nothing, with it they send; a wrong password as at the other doors and counted with them; a lock, a restarted worker and a second page between the password and the copy; 24 words entered under Accounts not taken without it |
+| `secret-doors-locked.test.mjs` | every popup method that shows a secret, found by what it answers unlocked, answers a locked wallet `WALLET_LOCKED` "locked", but for Recovery phrase and Reveal key, which work while locked against the password; the upgrade's sum the same |
+| `upgrade-page-chrome.test.mjs` | the upgrade's page in Chrome with the real Wallet: the list and its reasons, the words against the password (a wrong one said under its field), a wrong copy, the exact sum the run then pays, the accounts left out by name, the run, what opens what, a closed page, a lock, a raised price, the wallet's own 24 words against the password, both themes at two widths; the list's re-read keeps shown words, leaving the page empties it, the clipboard written over, the theme followed |
 | `upgrade-phone-chrome.test.mjs` | the upgrade's page and the help page at 360 px (light) and 390 px (dark), every state a user reaches: nothing wider than the page or clipped, 44 px controls, no text under 12 px, the header over the content's edge (`helpers/pagecheck.mjs` `phoneFaults`); the band atop the list says what the upgrade does, its fee and the next step |
+| `phone-width-chrome.test.mjs` | the approval window at 360 px (light) and 430 px (dark) for every request of `helpers/approve-layout.mjs`, Details open, and the popup at its 360 px (main screen, Activity, Settings and its explorer picker, Accounts with a row open and scrolled under its head, the send form, Receive's line on an unnamed key, two requests waiting, the four reviews): nothing wide or clipped, every control a 44 px tap as hit-tested, no tap that lands on one control from another's drawn box, no text under 11 px, no crossed lines, a focus ring on each control (`phoneFaults` with `taps`, `focusFaults`); the field for words or a key spaced, its empty status line kept on the page; the popup's reviews lead with the window's sentence over a large figure, each warning in view above Confirm; Details and a list tab come in moving, still under reduced motion |
+| `review-sentence-dom.test.mjs` | the popup's own reviews through the real popup.ts on the fake DOM: each lead sentence names what its Confirm then sends, on a second send review after Back and on one shown again with "Review with this fee", on a second token review, for Renew and for Set as primary, and for Merge coins on a cut coin list (the coins one merge spends) |
 | `upgrade-popup-chrome.test.mjs` | the upgrade from the popup in Chrome with the real Wallet behind the worker's names: the card, "Later", the row in Settings, the page clicked through, the account list's marks and the ring, removal while under way, Reveal key before and after Confirmed, contrast in both themes, reduced motion |
 | `accounts-sheet-chrome.test.mjs` | the Accounts sheet, Reveal key and the main screen's lines in Chrome through the real worker: "Not upgraded" from H, import of every key form with its label, removal by kind, [Find accounts] finished and unfinished with the main screen's [Try again], Reveal key per kind (old key alone, upgraded elsewhere, the own record under one server's claim), the field under the red line, the line to keep old words until 720 deep, "New account" without words and [I saved it] |
 | `upgrade-card-restart-chrome.test.mjs` | the upgrade's card at the first open on a worker started again on a stopped one's storage (two processes): shown for an account whose record is to be made again, with as many requests as the next open and none of the card's own |
@@ -80,10 +84,12 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `fee-fold-dom.test.mjs` | the send review's and the approval's line on small change added to the fee, only with a named fork height and only where something is paid out |
 | `fee-settled.test.mjs` | the fee a send's review shows is the one signed: `Wallet.balance` with a payment's quote gives the settled fee (change of 5,000, 109,999, 110,000 and ordinary change; the asked fee below H and with H unnamed); a send with that fee shown signs it; coins changed since the review so the fee would rise: `FEE_CHANGED` with that fee, nothing sent (`sendMany` too); honest, a fee shown above the settled one and a send without one sign |
 | `fee-settled-page.test.mjs` | through the real worker, a page's send to one and to two addresses whose coins change after the window's paint: `FEE_CHANGED` with the fee, nothing signed, the request still queued; the window's next Approve with that fee signs it; honest, unchanged coins sign at once |
-| `fee-settled-chrome.test.mjs` | the same in Chrome on the real worker, a fresh worker per case: Review and the approval window show the settled fee, total and balance after (change of 109,999 and 5,000) and both servers receive that fee; coins changed between review and signing: nothing sent, the popup's line with "Review with this fee" and the window's repaint with [FEE_NOW], then the new fee signed; honest, a payment with ordinary change shows 0.01 CSD with no line and signs the bytes 0.4.1 at bca5822 signed (their sha256), Max and Merge coins sign the fee shown |
+| `fee-settled-chrome.test.mjs` | the same in Chrome on the real worker, a fresh worker per case: Review and the approval window show the settled fee, total and balance after (change of 109,999 and 5,000) and both servers receive that fee; coins changed between review and signing: nothing sent, the popup's line with "Review with this fee" and the window's repaint with [FEE_NOW], then the new fee signed; honest, a payment with ordinary change shows 0.01 CSD with no line and signs the bytes 0.4.1 at bca5822 signed (their sha256), Max and Merge coins sign the fee shown; a price above 1 CSD (99 CSD on a coin of 2,000 CSD): the review's red line and "Send anyway", the window's line first and "Sign anyway", nothing signed before the click; 0.02 and 0.99 CSD without the line |
 | `page-answer-fee.test.mjs` | through the real background: the fee signed with its change added stays off the page's answer, and the history row records it |
 | `merge-floor-hosts.test.mjs` | from H a merge whose first host's coins leave less than the output floor after the fee is made from the second host, and the merge sheet's preview weighs that host; paired, both hosts healthy read the main host only; below H the same pair merges from the main host |
 | `held-height-caution.test.mjs` | the caution before a spend by a held height below the upgrade, through the real background: a page's send goes back to the window with nothing signed, an acknowledgement for another request signs nothing, "Send anyway" for it sends; the popup's send, its `heldHeight` second call, the next send asking again, `heldHeight` taking only a spend, every listed spend routed; a server's tip sending at once; the window closed during the spend answering the page `APPROVAL_CLOSED` with nothing queued |
+| `spend-height-hosts.test.mjs` | the height a payment is built for, through the real worker and, in the stale cases, the real light client on the recorded chain: a main host behind the chain or naming a lower tip, with the other two past H, gives the new form for born and upgraded accounts; the edge at H - 1; honest below H and past H unchanged, and past H no other host asked for its tip; `<case> <n>` sends n payments in one worker, for timing |
+| `coin-list-entries.test.mjs` | a main host's coin list with an entry that is no coin (null, a number, no txid, a txid that is not a string), the second host honest, through the real worker: Send, Review's quote and Max answer and the payment is signed from real coins; a non-object entry makes the list malformed, so the second host's is read; honest: the second host asked for no list |
 | `held-caution-dom.test.mjs` | the popup's status line asking [SIGN_HELD] with "Send anyway" and "Cancel" on the real popup.ts: nothing more asked before the click, "Send anyway" starting the same send or token send through `heldHeight`, "Cancel" or any other status write (a `msg()` line, a `busy()`) reading [R7] with `heldHeight` never called |
 | `tip-not-height.test.mjs` | a host's `/tip` answer that is not a height is a failed read and the next host's height is taken; the main host's when it is one; no height from any host fails the read |
 | `consolidate.test.mjs` | the maybe-inflight record, clear and reconcile matrix and account-switch filing |
@@ -104,6 +110,9 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `onboarding-chrome.test.mjs` | the first run in the popup in Chrome through the real worker: a restore's search page, what it found and what words cannot find, [Continue] on a used account; a silent machine and [Try again]; a new private key alone asked for its address with nothing made, then made; a 64-character key; an earlier wallet's line, a wrong password, what its password brings back and not, its search; the backup after Create |
 | `restore-search-chrome.test.mjs` | a restore's search by the user's route in the popup in Chrome through the real worker: Restore, [Try again], [Continue]; what the page counts is what the list holds in the same unlock |
 | `first-run-key-chrome.test.mjs` | a first run with a private key the wallet asks about, in Chrome through the real worker: kept anyway against another key or on an unused address, and what the bar says then; the address given before kept through the second question |
+| `first-run-once-chrome.test.mjs` | the first run's buttons pressed twice, in Chrome through the real worker: one call each (Create, Restore, a private key, Bring it back), the answer drawn with no refusal over it; a vault stored without its list of accounts shows the unlock screen and opens |
+| `create-stop-worker.test.mjs` | Create with the worker stopped at each of its writes: the next worker finds no wallet, or the wallet its password opens with its 24 words and that Create again cannot replace (the stop inside writeVault included) |
+| `earlier-again-chrome.test.mjs` | the page after [Bring it back]: [Try again] after its own words' search failed while another set's ended repeats theirs before the page reads complete; copies of two wallets under one password: the line that the wallet now uses one set |
 | `keys-unread-chrome.test.mjs` | the unlocked main screen's line while a copy of the second document was not read, through the real worker in Chrome, and none with every copy read |
 | `persistvault-race.test.mjs` | concurrent account management cannot drop an imported key |
 | `spvbind-eventoftx-parity.test.mjs` | `toChainEvent` against the bundle's `eventOfTx`, every field, without a fee and with one (`withFee`), over the recorded and seeded node-shaped blocks, and the two forms where they differ today with the resolver's state equal |
@@ -135,7 +144,9 @@ what it pins.
 
 The in-Chrome tests (`test/*-chrome.test.mjs`) need playwright-core (`PLAYWRIGHT_CORE`, a package directory) and a
 Chromium (`PLAYWRIGHT_CHROMIUM`, a full Chromium: `popup-font-chrome` loads an unpacked extension, which the headless
-shell cannot); without them they print SKIP, and `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure. The page
+shell cannot); without them they print SKIP, and `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure.
+`approve-cover-chrome` also needs Xvfb: it runs a headed Chromium on a virtual display it starts itself
+(`test/helpers/xdisplay.mjs`), because headless Chromium gives pages no blur or focus. The page
 measurements the approval window's layout tests share (`measure`, `settle`, the line's words) are in
 `test/helpers/approve-measure.mjs`. The layout checks run in two files over the sections of
 `test/helpers/approve-layout.mjs`, so that each stays well under the per-file cap: `approve-layout-chrome` (the light
@@ -155,7 +166,9 @@ Not part of `npm test`:
   build's pages (`dist/`: the popup, the upgrade's page, the approval window, help-server.html) in headless Chromium
   through `openWalletPage`'s `serve` option, each behind the real worker in its own process (`helpers/bgworker.mjs`)
   over a fixture network served there (`scripts/ux-shots/world.mjs`, on `helpers/upgradeworld.mjs`: a tip past H,
-  every kind of account, coins and none, a payment waiting, a refused submit, a raised price). It walks each flow
+  every kind of account, coins and none, a payment waiting, a refused submit, a raised price; the few states that
+  network cannot bring about, a fee risen at Confirm, a copy of the new keys not read and a search ended complete, take
+  one answer of the worker changed, `flows-popup.mjs` `changed`). It walks each flow
   three times: light and dark as the wallet's theme control stores them, and the system's theme under reduced motion.
   It writes `<flow>/<state>.<theme>.png`, strips of what moves (`<flow>/<state>.motion-<n>.<theme>.png`, frames at
   fixed times after the trigger), `index.html` (each flow a section, each state a row with its pictures and how it was
@@ -163,7 +176,10 @@ Not part of `npm test`:
   after each trigger) and `states.json` (each state, how it was reached, and the states not reached with why) to
   `SHOTS_DIR` (default: a folder under the OS temp directory); `SHOTS_FLOWS` and `SHOTS_THEMES` name the flows and the
   walks to run. Each state of the upgrade's page and the help page is pictured again at 390 px (`<state>-phone`), where
-  `phoneFaults` must find nothing. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
+  `phoneFaults` must find nothing. `SHOTS_WIDTH=<px>` walks at a phone's width instead: the tab pages and the approval
+  window at that width (the popup keeps the 360 px popup.css gives it), and every picture measured by
+  `test/helpers/pagecheck.mjs` (`phoneFaults` at the tokens' 11 px floor with crossed lines and the hit-tested taps, and
+  `focusFaults`), what it finds written to `faults.json`. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
   reads that its page lacks (`scripts/popup-ids.mjs`), an animation running under reduced motion, a failed check of a
   flow (the review's first-time warning, a review closed by its close button leaves the form editable, the revealed
   key wiped when another sheet opens and at the lock, the QR drawn, each sheet's close bringing the main screen back;
@@ -294,14 +310,16 @@ name two driver files define refused, every wait known),
 before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the
 profile's gate and chunk) and `test/walk-launch-chrome.test.mjs` (a secret field masked in both themes' screenshots
 of the package, and every field for words or a key one the masks take; the worker ended and started again). The
-drivers themselves run only against the network.
+drivers themselves run only against the network, but for the upgrade's step from its words to its last click
+(`drivers-upgrade.mjs` `toClick`), which `test/walk-upgrade-click-chrome.test.mjs` drives on the upgrade's page in
+Chrome with the real Wallet: new words, the wallet's own, and words entered before.
 
 ## CI
 
 - `ci.yml`, job `test`: `npm ci --ignore-scripts`, typecheck, lint, `check:dashes-paths`, the suite with its in-Chrome
   tests required (a pinned playwright-core from its registry tarball, checked against the sha512 in cairn's lockfile,
   and its Chromium), the build, and `verify:vendor` (the byte-identity rebuild from the installed, pinned csd-sdk
-  packages). The release build job installs the same playwright-core and Chromium.
+  packages). The release workflow's `test` job installs the same playwright-core and Chromium.
 - `ci.yml`, job `secrets`: a pinned, sha256-checked gitleaks over the full history of every ref with merge diffs and
   the repo's `.gitleaks.toml`. `.githooks/README.md` describes the matching pre-commit hook.
 - `test/release-workflow-permissions.test.mjs` pins the release workflow's permission split and the shape of the
@@ -314,13 +332,15 @@ drivers themselves run only against the network.
 
 ## The release workflow
 
-`release.yml` runs three jobs on a tag push:
+`release.yml` runs four jobs on a tag push:
 
 - `anchors`: re-walks `src/core/spvanchors.ts` from clarvis's public /api/headers and checks every entry against the
   front door's /api/rpc/block/height; the newest entry must be 1,000 to 6,000 below the public tip.
-- `build`: npm ci, typecheck, test, verify:vendor (the byte-identity rebuild), package; the four files leave as one
-  artifact.
-- `release`, which needs the other two: it downloads the artifact, runs `sha256sum -c` on both zips, writes the SLSA
+- `test`: npm ci, typecheck, the playwright-core and Chromium download, the suite with its in-Chrome tests required.
+- `build`, which needs `test`: on a fresh runner, only checkout, Node, `npm ci --ignore-scripts`, verify:vendor (the
+  byte-identity rebuild) and package; the four files leave as one artifact. No test and no downloaded browser runs
+  where the packer reads, and no npm cache is restored.
+- `release`, which needs `build` and `anchors`: it downloads the artifact, runs `sha256sum -c` on both zips, writes the SLSA
   attestation and runs the idempotent gh release create. Only `release` holds `contents: write`, `id-token: write`
   and `attestations: write`, and it checks nothing out and installs nothing, so tests and dev dependencies never run
   with the attestation token in reach (`test/release-workflow-permissions.test.mjs`).

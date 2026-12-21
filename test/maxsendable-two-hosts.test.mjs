@@ -41,7 +41,8 @@ function route(main, second) {
   globalThis.fetch = async (url) => {
     const u = String(url);
     const which = u.startsWith(BACKUP_RPC + "/") ? "second" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
-    log.push(which);
+    // A tip read is logged apart: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+    log.push(u.endsWith("/tip") ? `${which} tip` : which);
     return which === "second" ? second(u) : which === "main" ? main(u) : json(404, {});
   };
 }

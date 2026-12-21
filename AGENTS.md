@@ -21,7 +21,7 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 ## Check
 
 ```bash
-npm ci                        # CI uses --ignore-scripts
+npm ci --no-audit --ignore-scripts   # as CI does
 npm run typecheck
 npm run lint                  # Biome, four rules, and in src/core no host object (biome.json; test/lint-config.test.mjs, test/core-host-globals.test.mjs)
 npm run check:dashes-paths    # em dashes in docs, sibling-checkout reads in code
@@ -31,6 +31,8 @@ npm run verify:vendor         # vendor-freshness gate
 npm run package               # deterministic zips + sha256
 ```
 
+- Install with `npm ci --no-audit --ignore-scripts` for every build and release: an install script could fetch a
+  binary that the lockfile's hashes do not cover (esbuild's can, under an npm that runs it).
 - New test files are discovered by the runner, not hand-listed; `COMMITTED_EXPECTED_MIN` in `test/run.mjs` is the
   floor that fails it if a gate file is dropped.
 - Test files use the one shared helper `test/helpers/check.mjs` (`checker()`); files still on a local bare helper
@@ -82,11 +84,13 @@ Signing and funds:
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
   carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`upgrade.ts`)
-  takes no commitment, topic or locktime from a caller, is made only from words the user entered and the disk holds, is
+  takes no commitment, topic or locktime from a caller, is made only from words this wallet made that the disk holds as checked (the user's copy, or a record that names their
+  key), is
   signed by the old key alone from a verified tip at H, only on a click that names what the wallet has (the accounts,
   their exact sum and the words the page showed; else `UPGRADE_CHANGED` for the whole click, test/upgrade-flow.test.mjs),
   one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
-  expired one is made again on the same inputs while they are unspent, never sent again (test/upgrade.test.mjs).
+  expired one is made again, signed anew on any coin of the account (a node mines no record past its expiry), never sent
+  again (test/upgrade.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
@@ -241,8 +245,9 @@ and a maintainer handles versioning and release.
    (release.yml builds whatever commit a pushed `v*` tag names); it prints `on-master` or nothing:
    `git rev-list --first-parent origin/master | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on-master`.
    release.yml runs `anchors` (re-walks the table against the public chain; the
-   newest entry must be 1,000 to 6,000 below the public tip), `build` (npm ci, typecheck, test, verify:vendor,
-   package) and `release` (checks the zips' sha256, writes the SLSA attestation, creates the GitHub release). Only
+   newest entry must be 1,000 to 6,000 below the public tip), `test` (npm ci, typecheck, the suite), `build` (needs
+   `test`; only npm ci, verify:vendor and package, so no test or downloaded browser runs where the packer reads)
+   and `release` (checks the zips' sha256, writes the SLSA attestation, creates the GitHub release). Only
    `release` holds write permissions, and it checks nothing out and installs nothing, so tests and dev dependencies
    never run with the attestation token in reach (`test/release-workflow-permissions.test.mjs`). Both workflows
    default to `permissions: {}` with per-job grants and check out with `persist-credentials: false`. The jobs in

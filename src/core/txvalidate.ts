@@ -10,6 +10,12 @@ import type { SubmitResult } from "./node.js";
 // chokepoint every value tx routes through, so a compromised UI can't steer a user PAST the visible warning
 // into burning a huge fee. 100 CSD is ~100× any real fee; no legitimate flow approaches it.
 export const MAX_FEE = 100 * 1e8; // base units (100 CSD)
+// The fee a payment usually pays: the popup's send and merge, and a page's send that names none.
+export const USUAL_FEE = 1_000_000; // base units (0.01 CSD)
+// The most a fee may be before the wallet warns of it in red where it is agreed to (the popup's send review, its merge
+// sheet, the approval window): a price the servers ask after a refusal is offered up to the payment's own fee cap
+// (node.ts feeCapOf), and past this it comes with that line and a stronger button.
+export const MAX_ASKED_FEE = 1e8; // base units (1 CSD)
 
 // Per-output validation shared by buildSignSubmit / sendMany / fillOffer. D7 (register §3,
 // 2026-09-12): the per-site prose table is COLLAPSED; 16 hand-written strings across three call

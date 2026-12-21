@@ -4,10 +4,11 @@ import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { lineOf } from "../../src/popup/sentences.ts";
 import { commitmentOf, keyOfPhrase } from "../../src/core/newkeys.ts";
-import { freshWorld, via, wallet, PW } from "./world.mjs";
+import { freshWorld, via, PW } from "./world.mjs";
 import { later, loaded, press, toHome } from "./flows-popup.mjs";
-import { POPUP } from "./shooter.mjs";
+import { POPUP, WIDTH } from "./shooter.mjs";
 import { phoneFaults } from "../../test/helpers/pagecheck.mjs";
+import { swappedCopy } from "../../test/helpers/wrongcopy.mjs";
 
 /** A phone's page, where the upgrade's page and the help page must read and work. */
 const PHONE = { width: 390, height: 844 };
@@ -15,6 +16,7 @@ const PHONE = { width: 390, height: 844 };
  *  (test/helpers/pagecheck.mjs phoneFaults). */
 export async function withPhone(walk, page, flow, state, how) {
   await walk.shot(page, flow, state, how, { full: true });
+  if (WIDTH) return; // the walk is at a phone's width already, and measured at each picture
   const was = page.viewportSize();
   await page.setViewportSize(PHONE);
   const faults = await page.evaluate(phoneFaults);
@@ -41,12 +43,13 @@ async function page_(walk) {
   await withPhone(walk, page, "upgrade-page", "04-accounts-one-unticked", "Shop unticked: the sum for what is ticked");
   await walk.strip(page, "upgrade-page", "05-words", "[Continue]: the 24 new words come into focus", () => act(page, "words"), { at: [0, 120, 260, 420, 650, 1000] });
   await on(page, "Save these 24 words");
-  await withPhone(walk, page, "upgrade-page", "05-words", "[Continue]: the 24 new words");
-  const words = (await wallet.upgradeWords()).words;
+  await withPhone(walk, page, "upgrade-page", "05-words-password", "[Continue]: the password before the 24 new words");
+  await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+  await withPhone(walk, page, "upgrade-page", "05-words", "the password: the 24 new words");
+  const words = (await page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
   await act(page, "saved"); await on(page, "Enter your 24 words");
   await withPhone(walk, page, "upgrade-page", "06-enter", "[I saved them]: the copy is asked for");
-  const l = words.split(" "), bad = [...l]; [bad[4], bad[5]] = [l[5], l[4]];
-  await page.fill("#u-copy", bad.join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong");
+  await page.fill("#u-copy", swappedCopy(words).copy); await act(page, "enter"); await page.waitForSelector("#u-wrong");
   await withPhone(walk, page, "upgrade-page", "07-wrong-copy", "two words swapped: the places named, nothing sent");
   await page.fill("#u-copy", words);
   await walk.strip(page, "upgrade-page", "08-run", "the right copy: each account's record is made and sent, to the end", () => act(page, "enter"), { at: [0, 200, 500, 1000, 2000, 3500] });
@@ -102,7 +105,8 @@ async function price(walk) {
   const { page } = await walk.open("upgrade");
   await unlock(page); await on(page, "Choose your accounts");
   await act(page, "words"); await on(page, "Save these");
-  const { words } = await wallet.upgradeWords();
+  await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+  const words = (await page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
   await act(page, "saved"); await on(page, "Enter your");
   w.st.price = 400_000;
   await page.fill("#u-copy", words); await act(page, "enter"); await on(page, "Nothing was upgraded");
@@ -119,13 +123,11 @@ async function own(walk) {
   await freshWorld({ own24: generateMnemonic(wordlist, 256) });
   const { page } = await walk.open("upgrade");
   await unlock(page); await on(page, "Choose your accounts");
-  // typed in at the restore: whose words they are comes first, and the walk keeps them
-  await act(page, "words"); await on(page, "Choose your words");
-  await walk.shot(page, "upgrade-page", "17b-choose-words", "a wallet restored from 24 typed words: whose words, before any are made", { full: true });
-  await act(page, "mine"); await on(page, "Your 24 words");
-  await walk.shot(page, "upgrade-page", "18-own-words", "a wallet of 24 words of its own: they are not shown before the password", { full: true });
-  await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
-  await walk.shot(page, "upgrade-page", "19-own-words-shown", "the password: the wallet's own words", { full: true });
+  // typed in at the restore: the upgrade makes 24 new words for them (core/upgradewords.ts upgradeWords)
+  await act(page, "words"); await on(page, "Save these 24 words");
+  await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+  await withPhone(walk, page, "upgrade-page", "18-restored-new-words", "a wallet restored from 24 typed words: the upgrade makes 24 new ones");
+  walk.record.skip("upgrade-page", "own-words", "a wallet's own 24 words are shown only for words it made itself (core/words.ts ownWordsUpgrade); the fixture restores typed words, and a wallet made from 0.4.1 has new keys already");
   await via("reset");
   const { page: none } = await walk.open("upgrade");
   await none.waitForSelector("#u h1", { timeout: 20_000 });

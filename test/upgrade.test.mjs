@@ -15,7 +15,8 @@
 //       refused is forgotten.
 //   (7) expired: only by an answer past its expiry, not by one server's higher tip, also when it is the only answer; made again with a later expiry; a
 //       wallet whose headers are behind makes none that is expired at birth.
-//   (8) two clicks, a lock, another server, other words, a reset meanwhile: nothing more is signed.
+//   (8) two clicks, a lock, another server, other words, a reset meanwhile: nothing more is signed; other words in the
+//       wallet while what makes the record's key is kept: nothing is signed.
 //   (9) the fee: the one approved, and the marker; the least an account needs is enough at every marker.
 //   (10) a key that does not pass its checks signs nothing.
 //   (11) an account upgraded elsewhere with the same words is confirmed; one that left the wallet leaves nothing here.
@@ -29,7 +30,7 @@
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
 // MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS, MUTATE_UNCLEAR_LIST -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
 // MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13; MUTATE_KEEP_UNCLEAR -> 17;
-// `low` from one machine (keystate.ts) -> 7.
+// `low` from one machine (keystate.ts) -> 7; no second look at the run after what makes the key is kept (upgrade.ts) -> 8.
 // Every case but (1), (13) and the restart of (1) takes its new words and keys from test/helpers/upgrade-keys.mjs, made
 // before and checked against the code by test/upgrade-keys.test.mjs; (1) makes them as the wallet does, makeKey's checks
 // included.
@@ -97,11 +98,13 @@ async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = 
   if (made) useMadeKeys(w);
   return { w, s, st, reads, store, strict, coins };
 }
+/** The upgrade's words of `w` as the page has them: named, then shown against the password. */
+const shown = async (w) => { const u = await w.upgradeWords(); return { ...u, words: await w.showWords(PW, u.digest) }; };
 /** A wallet of 12 words and an imported key whose 24 new words are made, entered and taken over. */
 async function upgraded(st, opts) {
   const r = await rig(st, opts);
   await r.w.restore(PHRASE, PW); await r.w.importAccount(BOUGHT, "Bought"); await r.w.switchAccount(ME);
-  const { digest, words } = await r.w.upgradeWords(); await r.w.checkWords(digest, words);
+  const { digest } = await r.w.upgradeWords(), words = await r.w.showWords(PW, digest); await r.w.checkWords(digest, words);
   // `go`: a click of the page for one account; `under`: the record's own checks beneath the click (Upgrades.run), on the
   // approval `ok`
   const under = (w, ok, addr = ME) => w.upgrades.run(w.captureSigner(w.vault.accts.find((a) => a.addr.toLowerCase() === addr)), ok);
@@ -159,7 +162,7 @@ try {
   {
     const r = await upgraded({ ...AT }), a = await r.go({ digest: "ab".repeat(32) }).catch((e) => ({ code: e.message })), a2 = await r.under(r.w, { digest: "ab".repeat(32), fee: UPGRADE_FEE });
     check(`(4) an approval for other words: no sum is made for them (${a.code}), the record (${a2.code})`, /does not know these words/.test(a.code) && a2.code === "UPGRADE_WORDS" && r.s.sent.length === 0);
-    const u = await rig({ ...AT }); await u.w.restore(PHRASE, PW); const before = await u.store.get("vault"), w = await u.w.upgradeWords(), b = await u.w.upgradeAccount(ME, await clickOf(u.w, w.digest, [ME]));
+    const u = await rig({ ...AT }); await u.w.restore(PHRASE, PW); const before = await u.store.get("vault"), w = await shown(u.w), b = await u.w.upgradeAccount(ME, await clickOf(u.w, w.digest, [ME]));
     check(`(4) words shown and not entered: ${b.code}`, b.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const half = await u.strict.get([`walletKeys:${u.w.vault.salt}`][0]); await u.w.checkWords(w.digest, w.words);
     const after = await u.store.get("vault"); await u.store.set("vault", before);
@@ -169,14 +172,14 @@ try {
     const d = await u.w.upgradeAccount(ME, await clickOf(u.w, w.digest, [ME]));
     check(`(4) a forced copy that does not call them checked: ${d.code}`, d.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const P24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless", mem = u.w.vault.state;
-    await u.w.checkWords(w.digest, w.words); await u.w.vault.change(() => ({ next: { mnemonic: P24 }, out: undefined })); u.w.vault.state = mem;
+    await u.w.showWords(PW, w.digest); await u.w.checkWords(w.digest, w.words); await u.w.vault.change(() => ({ next: { mnemonic: P24 }, out: undefined })); u.w.vault.state = mem;
     const x = await u.w.upgradeAccount(ME, await clickOf(u.w, w.digest, [ME]));
     check(`(4) a disk that holds other 24 words than the wallet has open: ${x.code}`, x.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const set = u.store.set, got = u.store.get; u.store.get = async (k) => { if (k === "vault") throw new Error("read failed"); return got(k); };
     const e = await u.w.upgradeAccount(ME, await clickOf(u.w, w.digest, [ME])); u.store.get = got; u.store.set = set;
     check(`(4) a storage error: ${e.code}`, e.code === "UPGRADE_STORAGE" && u.s.sent.length === 0);
     // checked, and the vault's write failed: the record waits for the take-over, which is then made first
-    const t = await rig({ ...AT }); await t.w.restore(PHRASE, PW); const tw = await t.w.upgradeWords(), real = t.store.set; let full = true;
+    const t = await rig({ ...AT }); await t.w.restore(PHRASE, PW); const tw = await shown(t.w), real = t.store.set; let full = true;
     t.store.set = async (k, v) => { if (full && k === "vault") throw new Error("disk full"); return real(k, v); };
     const no = await t.w.checkWords(tw.digest, tw.words).then((x) => (x.later ? "later" : "ok"), (x) => x.message), f = await t.w.upgradeAccount(ME, await clickOf(t.w, tw.digest, [ME])); full = false;
     const g = await t.w.upgradeAccount(ME, await clickOf(t.w, tw.digest, [ME]));
@@ -244,6 +247,13 @@ try {
     await during("another server", (t) => t.w.setRpc("http://127.0.0.1:8789"), ["UPGRADE_CLOSED"]);
     await during("other words in the wallet", async (t) => { await t.w.vault.change((now) => ({ next: { mnemonic: PHRASE, keys: { ...now.keys } }, out: undefined })).catch(() => undefined); t.w.vault.state = { ...t.w.vault.state, mnemonic: PHRASE }; }, ["UPGRADE_CLOSED"]);
     const gone = await during("a reset", (t) => t.w.reset(), ["UPGRADE_CLOSED", "WALLET_LOCKED"]);
+    {
+      // the words changed inside the writes that keep what makes the key, after the record was kept
+      const t = await upgraded({ ...AT }), keepMade = t.w.vault.keepMade.bind(t.w.vault);
+      t.w.vault.keepMade = async (...a) => { await keepMade(...a); t.w.vault.state = { ...t.w.vault.state, mnemonic: PHRASE }; };
+      const a = await t.go();
+      check(`(8) other words in the wallet while what makes the key is kept: nothing is signed (${a.code})`, a.ok !== true && a.code === "UPGRADE_CLOSED" && t.s.sent.length === 0);
+    }
     check("(8) after a reset nothing of it is kept", (await gone.store.get(UPGRADES_KEY)) == null);
   }
   // (9)

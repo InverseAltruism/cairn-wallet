@@ -109,17 +109,14 @@ async function openTicked(s, t, name, addrs, tag, { partial = false, ms = 900_00
   const step = await stepOf(up, [SURE(), OWN(), WORDS()]);
   return { p, page, up, rows, want, step };
 }
-/** From the words' step to the last click: the words shown (new ones as made, the wallet's own against the password) and
+/** From the words' step to the last click: the words shown against the password (new ones or the wallet's own) and
  *  their copy entered, or nothing when they were entered before. Returns the click that sends. */
-async function toClick(s, o, name) {
+export async function toClick(s, o, name) {
   const { up } = o, step = o.step;
   let words = null;
-  if (step === OWN()) {
-    await act(up, "reveal-own");
-    await s.typeSecret(up, 'form input[type="password"]', s.world.pw[name]);
-    await up.keyboard.press("Enter");
-  }
   if (step !== SURE()) {
+    await s.typeSecret(up, "#u-pw", s.world.pw[name]);
+    await up.keyboard.press("Enter");
     await up.waitForFunction(() => document.querySelectorAll(".seed-word").length === 24, null, { timeout: 30_000 });
     words = s.secret((await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" "));
     await act(up, "saved");
@@ -194,7 +191,7 @@ export async function upgradeAwayEnter(s, t) {
   await page.close();
   ({ page } = await popupOn(s, "up-away", away));
   const before = await until("the line under the balance", () => s.lineAt(page, "key-elsewhere"), (v) => v?.line === "KEY_ELSEWHERE_NOW", 180_000, 2_000);
-  t.check("the line says the account was upgraded somewhere else", before.text.startsWith(sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text), before);
+  t.check("the line says the account was upgraded in another wallet", before.text.startsWith(sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text), before);
   const shots = await s.shot(page, "up-away-before");
   const side = await popupOn(s, "up-away", away), up = await upgradePage(s, side.p, side.page);
   const rows = await until("Away's row read", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === "Away" && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
@@ -287,7 +284,7 @@ async function bothPress(s, t, names, addr, tag) {
 /** Two computers on the same 12 words press Upgrade for their first account in the same second. Each upgrade makes 24
  *  new words of its own (a wallet of 12 never upgrades onto them, words.ts ownWordsUpgrade), so the two records differ
  *  and spend the account's one coin: one counts. Each end must hold against the pools; then the computer whose record
- *  was mined says Confirmed and the other that the account was upgraded somewhere else. */
+ *  was mined says Confirmed and the other that the account was upgraded in another wallet. */
 export async function twoComputersSameWords(s, t) {
   const { page } = await oldWallet(s, t, "up-16a");
   const addr = (await accountsOf(s, page))[0].addr;
@@ -309,7 +306,7 @@ export async function twoComputersSameWords(s, t) {
   const marks = await until("one computer says Confirmed", async () => ({ "up-16a": await read("up-16a"), "up-16b": await read("up-16b") }), (v) => v && !v.error && Object.values(v).some((m) => m.mark?.includes(lineOf("STATE_CONFIRMED"))), 900_000, 20_000);
   const winner = Object.keys(marks).find((n) => marks[n].mark?.includes(lineOf("STATE_CONFIRMED"))), loser = Object.keys(marks).find((n) => n !== winner);
   const elsewhere = await lineBecomes(s, loser, addr, "key-elsewhere", "KEY_ELSEWHERE_NOW", 300_000).catch((e) => ({ error: String(e?.message ?? e).split("\n")[0] }));
-  t.check(`the other computer (${loser}) says the account was upgraded somewhere else`, elsewhere?.line === "KEY_ELSEWHERE_NOW", { marks, elsewhere });
+  t.check(`the other computer (${loser}) says the account was upgraded in another wallet`, elsewhere?.line === "KEY_ELSEWHERE_NOW", { marks, elsewhere });
   for (const [i, x] of said.entries()) t.check(`computer ${i + 1}: its end does not say nothing was upgraded while the account's record is on its way ("${x.title}", "${x.said}")`, saidHolds(x.said, r.recs), r.recs);
   return { addr, funded, ends: r.ends, said, records: r.recs, after, marks, winner, elsewhere, shots: r.shots };
 }
@@ -348,7 +345,7 @@ export async function twoComputersOtherWords(s, t) {
   t.check("the computer whose record was mined says Confirmed", Boolean(winner), marks);
   // The line under the balance is painted once the worker's read of the keys ends (popup-elsewhere.ts paintElsewhere).
   const elsewhere = await lineBecomes(s, loser, shared, "key-elsewhere", "KEY_ELSEWHERE_NOW", 180_000).catch((e) => ({ error: String(e?.message ?? e).split("\n")[0] }));
-  t.check("the other says the account was upgraded somewhere else, and its page offers no second record", elsewhere?.line === "KEY_ELSEWHERE_NOW" && rows[loser].tick === false && rows[loser].line === lineOf("WHY_ELSEWHERE"), { line: elsewhere, row: rows[loser] });
+  t.check("the other says the account was upgraded in another wallet, and its page offers no second record", elsewhere?.line === "KEY_ELSEWHERE_NOW" && rows[loser].tick === false && rows[loser].line === lineOf("WHY_ELSEWHERE"), { line: elsewhere, row: rows[loser] });
   const { page } = await popupOn(s, winner, shared);
   const pay = await payAndMine(s, t, page, s.world.miner, SMALL, "Shared, from the computer whose record counts, to Miner");
   return { shared, funded, ends: r.ends, records: r.recs, after, winner, marks, rows, pay, shots: r.shots };
@@ -444,7 +441,7 @@ export async function removedUnderWay(s, t) {
   out.removedAt = await s.keyAnswer(kept);
   t.check("removal while the upgrade is on its way says to wait until it is confirmed", out.removed.warn.includes(lineOf("UPGRADING_REMOVE")), { warn: out.removed.warn, node: out.removedAt });
   out.named = (await namedOnBoth(s, kept)).key;
-  // What the user kept, the old key, on an empty profile: the account was upgraded somewhere else.
+  // What the user kept, the old key, on an empty profile: the account was upgraded in another wallet.
   const e = await importFirst(s, t, "up-c3e", key);
   t.check("the old key opens a wallet on Kept's address", sameAddr(e.addr, kept), e.addr);
   out.oldKeyLine = await lineBecomes(s, "up-c3e", kept, "key-elsewhere", "KEY_ELSEWHERE_NOW", 300_000);

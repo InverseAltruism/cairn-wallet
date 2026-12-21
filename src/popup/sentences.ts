@@ -8,8 +8,8 @@ export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}`, `{cap}`, `{fee}` and
  *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
  *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
- *  new key's commitment shortened ("0x1a2b...9f0e"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string };
+ *  new key's commitment shortened ("0x1a2b...9f0e"), `{times}` a whole number as "9,900". */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string; times?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -30,6 +30,11 @@ export const SENTENCES = {
   // current price.
   // The same with what the servers ask now (core/price.ts). A draft for the owner.
   R4_ASKED: { text: "The network asks {fee} for this payment now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee. {fee} is the lowest fee one of them names for a transaction of this size." },
+  // Every fee the servers name is past the most this wallet pays for the payment (core/node.ts feeCapOf): none is offered.
+  R4_OVER: { text: "The network asks more than {cap} for this payment, the most this wallet pays. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, and every fee they name is past {cap}, the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD." },
+  // A fee past core/txvalidate.ts MAX_ASKED_FEE where it is agreed to (the send review, the merge sheet, the approval
+  // window): above the button, which then reads as a choice (HIGH_FEE_BUTTONS, or "Sign anyway" in the window).
+  FEE_HIGH: { text: "The fee is {fee}, at least {times} times the usual 0.01 CSD. Agree only if you expect it.", tone: "red", details: "A payment usually pays 0.01 CSD. A fee above 1 CSD is signed only after this click; nothing is sent before it." },
   R4_PRICE: { text: "The fee is too low for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
@@ -43,7 +48,7 @@ export const SENTENCES = {
   S8: { text: "This amount needs more coins than one payment can use, so nothing was sent. Send less, or merge coins first.", tone: "red", details: "TOO_MANY_INPUTS: more than the 512-input per-transaction limit." },
   S12: { text: "The fee is above what the wallet allows ({cap} here). Nothing was sent.", tone: "red", details: "FEE_CAP: fee above max(1 CSD, 10% of the inputs)." },
   // A send's amount under the output floor, at Review (popup-send.ts). A draft for the owner.
-  S13: { text: "A payment must be at least {least}. Enter a larger amount.", tone: "red", details: "BAD_OUTPUTS: from the upgrade the network refuses a payment under {least}." },
+  S13: { text: "A payment must be at least {least}. Enter a larger amount.", tone: "red", details: "BAD_OUTPUTS: the network refuses a payment under {least}." },
   A3: { text: "{name} has expired, so nothing was sent. Send to the owner's 0x address, or ask them to renew it.", tone: "red", details: "The SPV check proves the lease lapsed." },
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },
@@ -109,13 +114,13 @@ export const SENTENCES = {
   SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back." },
   // An account at its new key's own address, whose spend would go into a block below the upgrade height (core/signer.ts
   // KEY_TOO_EARLY). A draft for the owner.
-  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on; by the height this wallet read or holds, the next block is below it." },
+  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on. Every height this wallet read is below it, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on. The servers' heights that came in time and the headers this wallet holds all put the next block below it." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
-  // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
-  FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
+  // From the upgrade height, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
+  FEE_FOLD: { text: "Change under {amount} is added to the fee.", tone: "grey", details: "The network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The same for this payment, once its fee is worked out on the coins it uses (core/node.ts sendQuote): under the fee in
   // the send's Review and the approval window. A draft for the owner.
-  FEE_FOLDED: { text: "Includes {amount} of change too small to keep.", tone: "grey", details: "From the upgrade the network refuses very small outputs, so change under {least} is added to the fee instead of coming back to you." },
+  FEE_FOLDED: { text: "Includes {amount} of change too small to keep.", tone: "grey", details: "The network refuses very small outputs, so change under {least} is added to the fee instead of coming back to you." },
   // A payment whose fee, with change too small to keep added, came to more at its signing than the review showed
   // (FEE_CHANGED): the popup's status line with ASKED_BUTTON, the approval window's line above the request. A draft for
   // the owner.
@@ -128,19 +133,19 @@ export const SENTENCES = {
   // OLD_KEY). A draft for the owner's signature.
   KEY_OLD: { text: "This account has a new key and this payment used the old one. Nothing was sent; try again in a moment.", tone: "red", details: "SUBMIT_REJECTED, classed as OLD_KEY: the network holds a key record for this address, so its old key signs nothing for it. The wallet reads the account's new key again at once." },
   // Accounts whose new key this wallet cannot make (core/keyrecordlist.ts, popup-elsewhere.ts). Drafts for the owner.
-  KEY_ELSEWHERE: { text: "{name} was upgraded somewhere else. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. From the fork height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
-  KEY_ELSEWHERE_NOW: { text: "{name} was upgraded somewhere else. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. Only that key spends the account: enter the words or the private key it was upgraded with." },
-  KEYS_ELSEWHERE: { text: "{name} were upgraded somewhere else. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and nothing in this wallet makes the keys. If you did not do this, move their coins before then." },
-  KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded somewhere else. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Enter the words or the private keys they were upgraded with." },
-  KEY_ELSEWHERE_RECEIVE: { text: "This account was upgraded somewhere else. From height {height} this wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. From the fork height only its new key, which this wallet does not have, spends what it receives." },
-  KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
+  KEY_ELSEWHERE: { text: "{name} was upgraded in another wallet. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. From the upgrade height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
+  KEY_ELSEWHERE_NOW: { text: "{name} was upgraded in another wallet. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. Only that key spends the account: enter the words or the private key it was upgraded with." },
+  KEYS_ELSEWHERE: { text: "{name} were upgraded in another wallet. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and nothing in this wallet makes the keys. If you did not do this, move their coins before then." },
+  KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded in another wallet. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Enter the words or the private keys they were upgraded with." },
+  KEY_ELSEWHERE_RECEIVE: { text: "This account was upgraded in another wallet. From height {height} this wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. From the upgrade height only its new key, which this wallet does not have, spends what it receives." },
+  KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded in another wallet. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
   // One machine alone names a key this wallet does not make (accountkind.ts "claimed"): under the balance and in Reveal key.
-  KEY_CLAIMED: { text: "One server says another key holds this address. Checking.", tone: "amber", details: "One server names a key record for this account whose key nothing in this wallet makes, and no second server agrees yet. The wallet does not take one server's word: payments are signed as before and the network decides. The line goes when a second server or the wallet's own block headers disagree, and says the account was upgraded somewhere else when two servers agree." },
+  KEY_CLAIMED: { text: "One server says another key holds this address. Checking.", tone: "amber", details: "One server names a key record for this account whose key nothing in this wallet makes, and no second server agrees yet. The wallet does not take one server's word: payments are signed as before and the network decides. The line goes when a second server or the wallet's own block headers disagree, and says the account was upgraded in another wallet when two servers agree." },
   // The unlocked main screen while a copy of the second document was not read (status `keysProblem`, core/keycopies.ts);
   // {what} says which of three. A draft for the owner.
   KEYS_UNREAD: { text: "Some of this wallet's keys could not be read on this device, so accounts may be missing from the list. Your backup still opens them.", tone: "amber", details: "What the wallet keeps beside the vault about its new keys and the accounts that have one: {what}. The accounts named only there come back when it is read; the words or the private key each came from open it in any wallet." },
   // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
-  KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
+  KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address, so this wallet cannot move its coins yet.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
   // A page's sign-in in the approval window (core/siwcparams.ts signInForm): the key that signs it, the line for a site
   // that takes only the old form from an upgraded account, and the refusal of an account with no old key there. Drafts
   // for the owner.
@@ -155,6 +160,8 @@ export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel"
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
 /** [SIGN_HELD]'s two buttons, in the popup's status line and the approval window. */
 export const HELD_BUTTONS = LAPSE_BUTTONS;
+/** The send review's buttons when its fee is past MAX_ASKED_FEE ([FEE_HIGH] above them): the same choice. */
+export const HIGH_FEE_BUTTONS = LAPSE_BUTTONS;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
 /** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */
@@ -199,7 +206,7 @@ export type Flow = "send" | "fill" | "other";
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
 export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown; askedFee?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : Number.isSafeInteger(r?.feeCap) ? "R4_OVER" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "KEY_STATE") return "SIGN_KEY_STATE";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
@@ -251,13 +258,13 @@ export const UPGRADE = {
   WHY_POOR: "Needs {least}. It has {has}.",
   WHY_REWARD: "Its mined reward can't be spent yet. Try again in a few hours.",
   WHY_UNREAD: "Could not be checked now.",
-  WHY_EARLY: "Not possible yet: the wallet is still reading the network, or the network's upgrade has not come.",
+  WHY_EARLY: "Not possible yet: the wallet is still reading the network. Try again in a moment.",
   WHY_WAITING: "Its upgrade is under way.",
   WHY_DONE: "Upgraded already.",
   WHY_ELSEWHERE: "Upgraded in another wallet. Enter its words or its private key to use it here.",
   WHY_OTHER: "An upgrade from another wallet is waiting for it.",
   WHY_NEW_ONLY: "Has a new key already.",
-  WHY_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  WHY_UNNAMED: "The network names no new key for this address, so this wallet cannot move its coins yet. If its upgrade was not sent, enter its own private key under Accounts.",
   WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
@@ -268,7 +275,8 @@ export const UPGRADE = {
   WORDS_KEEP: "Keep them where you keep your passwords, or on paper. Anyone who has them has your accounts.",
   OWN_TITLE: "Your 24 words",
   OWN_LINE: "These are already your wallet's words.",
-  OWN_SHOW: "Show the words",
+  WORDS_PASSWORD: "Enter your password to see the words. They open the accounts you upgrade.",
+  WORDS_SHOW: "Show the words",
   COPY: "Copy",
   COPIED: "Copied",
   COPY_FAILED: "Could not copy",
@@ -393,7 +401,7 @@ export const UPGRADE = {
   KEY_NEW_DISPUTED: "From this wallet's upgrade, which may not be the one in use. Keep the old key below too.",
   // the key not read now, or answers that differ (Wallet.showKeys state "unread"): one server may have answered
   KEY_NEW_UNREAD: "This key could not be checked with the network now. It is the last new key this wallet has for the account.",
-  KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  KEY_NEW_UNNAMED: "The network names no new key for this address, so this wallet cannot move its coins yet.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
   ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
   KEY_COPY_ALL: "Copy everything, also the part after the @.",
@@ -477,7 +485,8 @@ export const ONBOARD = {
   EARLIER_TITLE: "Your earlier wallet",
   EARLIER_WORDS: "Its words are back. The wallet looks for the accounts they open.",
   EARLIER_NEW_WORDS: "It held no words you had confirmed, so the wallet made new ones: Recovery phrase shows them.",
-  EARLIER_NO_WORDS: "It held no recovery phrase. If the earlier wallet had one, the accounts of that phrase are not back: restore the phrase to get them.",
+  EARLIER_SETS: "It held {n} sets of its own words. The wallet now uses one of them, which Recovery phrase shows; the others are kept, and their accounts looked for.",
+  EARLIER_NO_WORDS: "It held none of the earlier wallet's own words. If that wallet had a recovery phrase, its accounts are not back: restore the phrase to get them.",
   BACK_ONE: "1 account is back.",
   BACK_MANY: "{n} accounts are back.",
   EARLIER_CANNOT: "Private keys you imported and did not upgrade were only in the wallet that is gone. Import them again from your copy.",
@@ -531,8 +540,8 @@ export const APPROVE = {
   REVEAL: "Make a sealed claim public.",
   POST: "Post a record for another app.",
   POST_PAY: "Post a record for another app and pay {amount}.",
-  POST_UNREAD: "Post a CairnX record this wallet cannot read.",
-  POST_UNREAD_PAY: "Post a CairnX record this wallet cannot read, and pay {amount}.",
+  POST_UNREAD: "Post a market record this wallet cannot read.",
+  POST_UNREAD_PAY: "Post a market record this wallet cannot read, and pay {amount}.",
   OTHER: "Sign a request this wallet cannot describe.",
   DETAILS: "Details",
 } as const satisfies Record<string, string>;
@@ -540,6 +549,17 @@ export type ApproveLine = keyof typeof APPROVE;
 /** An approval line with its parts filled; a caller showing it as markup passes parts it escaped. */
 export const approveLine = (key: ApproveLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(APPROVE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
+// The lead sentence of the popup's own reviews that the approval window has no line for (a send, a token send and a
+// name's renewal or pointing take APPROVE's): `{n}` the coins the merge's preview counts for one merge, as its row
+// shows them (Confirm selects the coins again).
+export const REVIEW = {
+  MERGE: "Merge {n} coins into one.",
+} as const satisfies Record<string, string>;
+export type ReviewLine = keyof typeof REVIEW;
+/** A review line with its parts filled. */
+export const reviewLine = (key: ReviewLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(REVIEW[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */

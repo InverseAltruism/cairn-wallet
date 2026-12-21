@@ -30,6 +30,8 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { deriveSecret, parseSigArea, signingSeed, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
+// offline: a request that a section does not route itself meets a server that is down instead of a live host
+globalThis.fetch = async () => new Response("{}", { status: 503 });
 
 const { check, done } = checker("an account's new key, found and used:");
 const OTHER = "legal winner thank year wave sausage worth useful legal winner thank yellow", A = deriveAccount(PHRASE, 0).addr.toLowerCase();
