@@ -10,9 +10,10 @@
 //       fee its sheet showed, not the raised one.
 //   (6) the merge sheet: a merge every server refuses for its price names it and offers the review at that fee, which
 //       Confirm then signs; honest: a merge refused for anything else offers none.
-//   (7) a price past the most this wallet pays for the payment (node.ts feeCapOf): no fee offered, the line names that
-//       most; paired: a price at it is offered.
-// Mutations (each red): MUTATE_PRICE_RANGE -> 2, 7; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
+//   (7) a price past the most this wallet offers on the servers' word (the smaller of node.ts feeCapOf and
+//       txvalidate.ts MAX_ASKED_FEE, 1 CSD): no fee offered, the line names that most; the audit's pr3 (99 CSD on a coin
+//       of 2,000 CSD) refused, its pr1 (0.99 CSD) offered by design; paired: 1 CSD offered.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2, 7; MUTATE_NO_ASKED_BOUND (node.ts: feeCapOf alone) -> 7; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
 // Run: npx tsx test/raised-price.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
@@ -58,11 +59,12 @@ const offline = async () => { throw new TypeError("fetch failed (no network in t
   check(`(3) refused for anything else: no price is asked for (${other.code}, ${asked})`, other.ok === false && other.askedFee === undefined && asked === 0);
   globalThis.fetch = offline;
 }
-// (7) A price past the most this wallet pays for the payment (node.ts feeCapOf: csd-tx feeCap of the coins it spends,
-// here 9 CSD, so 1 CSD): no fee is offered, the result carries that most, and its line says so. Paired: a price under
-// it is offered as in (3).
-{
-  const H = 50_000, s = stub([mkCoin(9e8, 7)], H + 5), RCPT = "0x" + "11".repeat(20); let price = 150_000_000; const bodies = [];
+// (7) The most the wallet offers on the servers' word (node.ts signSubmit: the smaller of feeCapOf of the coins it spends
+// and txvalidate.ts MAX_ASKED_FEE, 1 CSD). A price past it: no fee is offered, the result carries that most, its line
+// says so, and nothing more is signed. The audit's cases: pr3, 99 CSD asked on a coin of 2,000 CSD (feeCapOf there is
+// 100 CSD), refused; pr1, 0.99 CSD asked, offered by design (under 1 CSD). Paired: 1 CSD itself is offered.
+async function priced(coin, price) {
+  const H = 50_000, s = stub([mkCoin(coin, 7)], H + 5), RCPT = "0x" + "11".repeat(20), bodies = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.endsWith("/rules")) return json(rules(price, 10));
@@ -71,12 +73,19 @@ const offline = async () => { throw new TypeError("fetch failed (no network in t
   };
   const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: 40_000 } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
   await w.restore(PHRASE, "super-secret-pw");
-  const over = await w.send(RCPT, 1e8, 1_000_000), signed = new Set(bodies).size, line = sentenceOf(sentenceKeyOf(over, "send"), undefined, { cap: fmtCsd(over.feeCap ?? 0) }).text;
-  check(`(7) 1.5 CSD asked on 9 CSD of coins: no fee offered, the most this wallet pays named, one signing (${over.reason}, ${over.askedFee}, ${over.feeCap}, ${signed}): "${line}"`,
-    over.ok === false && over.reason === "NODE_PRICE" && over.askedFee === undefined && over.feeCap === 100_000_000 && signed === 1 && line === "The network asks more than 1 CSD for this payment, the most this wallet pays. Nothing was sent.");
-  price = 100_000_000; const at = await w.send(RCPT, 1e8, 1_000_000);
-  check(`(7) paired: 1 CSD asked, the most it pays: offered (${at.askedFee}, ${at.feeCap})`, at.ok === false && at.askedFee === 100_000_000 && at.feeCap === undefined);
+  const r = await w.send(RCPT, 1e8, 1_000_000), line = sentenceOf(sentenceKeyOf(r, "send"), undefined, { cap: fmtCsd(r.feeCap ?? 0), fee: fmtCsd(r.askedFee ?? 0) }).text;
   globalThis.fetch = offline;
+  return { r, line, signed: new Set(bodies).size };
+}
+{
+  const OVER = "The network asks more than 1 CSD for this payment, the most this wallet offers. Nothing was sent.";
+  const refused = (x) => x.r.ok === false && x.r.reason === "NODE_PRICE" && x.r.askedFee === undefined && x.r.feeCap === 100_000_000 && x.signed === 1 && x.line === OVER;
+  const say = (x) => `${x.r.reason}, asked ${x.r.askedFee}, cap ${x.r.feeCap}, ${x.signed} signing: "${x.line}"`;
+  const pr3 = await priced(2_000e8, 99e8), small = await priced(9e8, 150_000_000), pr1 = await priced(2_000e8, 99_000_000), one = await priced(9e8, 100_000_000);
+  check(`(7) pr3: 99 CSD asked on a coin of 2,000 CSD: no fee offered, 1 CSD named, nothing more signed (${say(pr3)})`, refused(pr3));
+  check(`(7) 1.5 CSD asked on 9 CSD of coins: the same (${say(small)})`, refused(small));
+  check(`(7) pr1: 0.99 CSD asked on 2,000 CSD: offered, by design (${say(pr1)})`, pr1.r.ok === false && pr1.r.askedFee === 99_000_000 && pr1.r.feeCap === undefined);
+  check(`(7) paired: 1 CSD asked, the most it offers: offered (${say(one)})`, one.r.ok === false && one.r.askedFee === 100_000_000 && one.r.feeCap === undefined);
 }
 // (4)
 {

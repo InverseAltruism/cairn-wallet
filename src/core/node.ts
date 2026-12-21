@@ -15,7 +15,7 @@ import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 import { buildAtOf, firstPickTotal, fromH, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
-import { attestFeeRefusal, attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeFeeRefusal, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE, type Refusal } from "./txvalidate.js";
+import { attestFeeRefusal, attestRefusal, feeBoundsRefusal, feeTypeRefusal, MAX_ASKED_FEE, fillChecks, proposeFeeRefusal, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE, type Refusal } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
 import type { OwnKeyRecord } from "./keyrecord.js";
 
@@ -225,7 +225,7 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // FEE_CHANGED, the fee it would have paid.
 // `key`: the commitment of the new key that signed, left out for the old key; `askedFee`: what the servers ask now, when
 // every one refused for its price (price.ts). Both internal too. `feeCap` on such a refusal: every fee they ask is past
-// it, the most this wallet pays for the transaction, so none is offered.
+// it, the most this wallet offers on their word (signSubmit), so none is offered.
 export interface SubmitResult { ok: boolean; txid?: string; key?: string; askedFee?: number; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
 
 // The duplicate rule's home is submitverdict.ts; cairn-sdk's classifySubmit names it here.
@@ -257,7 +257,7 @@ function submitResult(o: SubmitOutcome, localTxid: string): Omit<SubmitResult, "
 // Sign every input over OUR OWN codec sighash of the whole tx (signer.ts signTx), never a hash a server handed us, and
 // submit. Returns sighashMatch:true because WE computed the sighash.
 // `fee`: from H the fee the transaction pays, held against the rules' floor of its signed bytes before it is sent.
-// `cap`: the most this wallet pays for it (feeCapOf of its inputs), the most a fee the servers ask may be offered at.
+// `cap`: the most a fee the servers ask may be offered at (signSubmit: MAX_ASKED_FEE, within feeCapOf of its inputs).
 async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, cap: number, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
   const refused = signTx(tx, signing, own);
   if (refused) return { ok: false, ...refused, sighashMatch: false };
@@ -434,7 +434,7 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   if (!signableLocktime(tx, own)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
   const signing = "code" in at ? at : await spender.signing(at, own !== undefined);
   if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
-  const r = await signAndSubmit(rpc, tx, signing, feeCapOf(inputs.reduce((s, i) => s + i.value, 0)), fee, own);
+  const r = await signAndSubmit(rpc, tx, signing, Math.min(feeCapOf(inputs.reduce((s, i) => s + i.value, 0)), MAX_ASKED_FEE), fee, own); // MUTATE_NO_ASKED_BOUND
   if (r.reason === "OLD_KEY") spender.keyRefused?.();
   if (!r.txid) return r;
   return { ...r, ...(signing.commitment !== null ? { key: signing.commitment } : {}), inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };
