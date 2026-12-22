@@ -60,7 +60,10 @@ test/readonly-no-touch.test.mjs), provider events to connected sites and the idl
 (`siteRecords`) holds per-origin consent and the approved-origins list. What only a shell can do comes in as
 `BrokerShell`: show the approval (open it or raise it), raise it after it re-arms, say whether one is open, show the
 queue size, send an event to an origin's pages, name the wallet pages' origin; with it the shell hands the broker the
-`Wallet`, the store the sites are kept in, the wallet's `ready` and the notice of silent servers.
+`Wallet`, the store the sites are kept in, the wallet's `ready` and the notice of silent servers. A shell that learns when
+a page goes (the phone's) gives each page's requests an object of that page's own and calls `pageGone` with it: that
+page's requests that wait for the user are refused, the others' stay (test/broker-page-gone.test.mjs). The extension gives
+none, and its requests wait until they are answered or the window closes.
 
 `background.ts` is the MV3 service worker and the extension's shell: it owns the `Wallet` (the unlocked key), checks
 the popup channel's sender origin, names a page's origin from Chrome's sender, and implements `BrokerShell` with the

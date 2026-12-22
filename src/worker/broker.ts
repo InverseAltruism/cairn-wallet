@@ -34,8 +34,12 @@ export interface Broker {
   /** A call of the wallet's own pages, after the shell has checked that one of them sent it: the popup method's answer,
    *  started in this turn. */
   fromWallet(msg: { method?: unknown; args?: unknown }): unknown;
-  /** A request of a site's page, from `origin` as the shell names it; the answer goes to `reply`. */
-  fromPage(origin: string, msg: { method?: unknown; params?: unknown }, reply: (v: unknown) => void): Promise<void>;
+  /** A request of a site's page, from `origin` as the shell names it; the answer goes to `reply`. `page`: an object that
+   *  stands for that one page, in a shell that learns when a page goes (pageGone). */
+  fromPage(origin: string, msg: { method?: unknown; params?: unknown }, reply: (v: unknown) => void, page?: object): Promise<void>;
+  /** The page `page` was left, reloaded or closed: its requests that wait for the user are refused, and one still on its
+   *  way to the queue, or back to it for a second click, is refused there. One being signed or sent goes on to its end. */
+  pageGone(page: object): void;
   /** The user closed the approval: the requests still queued are refused APPROVAL_CLOSED. */
   approvalClosed(): void;
   /** The shell's idle-lock timer: the wallet locks after AUTO_LOCK_MS without use, and the connected sites are told. */
@@ -43,7 +47,10 @@ export interface Broker {
 }
 
 // pending dApp approvals: id -> {origin, method, params, resolve}
-type Pending = { origin: string; method: string; params: any; resolve: (v: any) => void; first: boolean };
+type Pending = { origin: string; method: string; params: any; resolve: (v: any) => void; first: boolean; page?: object };
+// The answers of a request that ends unasked: its window closed, or the page it came from was left.
+const CLOSED = { ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" } as const;
+const LEFT = { ok: false, code: "APPROVAL_CLOSED", error: "rejected (the page that asked was left)" } as const;
 
 // Wallet methods that need the key throw Error("locked") while the vault is locked; that is
 // WALLET_LOCKED, not an internal fault. A refusal thrown with its code (core/coded.ts) answers that code. Anything else
@@ -127,6 +134,8 @@ const FILL_IN_PROGRESS_TEXT = "A payment request for this offer is already in yo
 /** Starts the broker of `wallet`: the sites are read into memory once the wallet is ready. */
 export function startBroker({ wallet, store, ready, shell, defaultsNotice }: BrokerDeps): Broker {
   const pending = new Map<string, Pending>();
+  const leftPages = new WeakSet<object>();
+  const hasLeft = (page: object | undefined): boolean => page !== undefined && leftPages.has(page);
   let reqSeq = 0;
   const sites = siteRecords(store, () => wallet.vaultId(), refreshNew);
   function refreshNew(): void { for (const p of pending.values()) p.first = sites.isNewOrigin(p.origin); }
@@ -194,6 +203,8 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
     // A spend started with the window's "Send anyway" when this click carries it (heldAckFor), else as it is.
     const held = approve && heldAckFor(id, ack);
     const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
+    // Why a request nothing was signed for cannot go back to the window for its second click; null when it can.
+    const over = () => (!shell.approvalOpen() ? CLOSED : hasLeft(p.page) ? LEFT : null);
     // `kept`: what pageResult took off the page's answer that the window reads (secondSource, askedFee).
     const finish = (out: { ok: boolean; result?: any; error?: string; code?: string; reason?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
       const secondSource = kept?.secondSource;
@@ -244,9 +255,11 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
       else if (p.method === "revealClaim") {
         const txid = revealFields(p.params).txid;
         result = await wallet.revealClaim(txid, revealAckFor(id, ack, txid));
-        // Nothing was revealed: the request goes back to the window for its second click, unless the window has closed.
+        // Nothing was revealed: the request goes back to the window for its second click, unless the window has closed or
+        // its page has left.
         if (result?.code === "SEAL_UNPROVEN") {
-          if (!shell.approvalOpen()) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
+          const end = over();
+          if (end) return finish(end);
           requeueFront(id, p);
           return { done: false, ok: false, code: result.code, error: result.error };
         }
@@ -274,18 +287,21 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
       else if (p.method === "fillOffer") {
         // reservationAck is set last so a dApp's params cannot supply it (test/fill-reservation-confirm.test.mjs, 3).
         result = await spend(() => wallet.fillOffer({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote, reservationAck: reservationAckFor(id, ack) })); // MUTATE_ACK_CHANNEL
-        // Nothing was signed: the request goes back to the window for its confirm step, unless the window has closed.
+        // Nothing was signed: the request goes back to the window for its confirm step, unless the window has closed or
+        // its page has left.
         if (result?.code === "RESERVATION_UNCONFIRMED") {
-          if (!shell.approvalOpen()) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
+          const end = over();
+          if (end) return finish(end);
           requeueFront(id, p);
           return { done: false, ok: false, code: result.code, error: result.error, unconfirmed: result.unconfirmed };
         }
       }
       else throw new Error("unsupported dApp method: " + p.method);
       // Nothing was signed: the request goes back to the window for its "Send anyway", or with the fee it would pay now
-      // (FEE_CHANGED), unless the window has closed.
+      // (FEE_CHANGED), unless the window has closed or its page has left.
       if (result?.code === "HEIGHT_UNCONFIRMED" || result?.code === "FEE_CHANGED") {
-        if (!shell.approvalOpen()) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
+        const end = over();
+        if (end) return finish(end);
         requeueFront(id, p);
         return { done: false, ok: false, code: result.code, error: result.error, ...(Number.isSafeInteger(result.fee) ? { fee: result.fee } : {}) }; // MUTATE_FEE_NOW_DROPPED
       }
@@ -309,7 +325,8 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
   const fillHolds = new Map<string, string>(); // fill target -> id of the request holding it
   let refusedRaiseAt = Number.NEGATIVE_INFINITY;
   // `connected`: the origin is a connected site (in the consent map, as emitConnected and getPermissions read it).
-  function queueDappRequest(origin: string, method: string, params: any, connected = false): Promise<any> {
+  function queueDappRequest(origin: string, method: string, params: any, connected = false, page?: object): Promise<any> {
+    if (hasLeft(page)) return Promise.resolve(LEFT);
     if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
     const bytes = requestBytes(params);
     if (bytes > MAX_REQUEST_BYTES) return Promise.resolve({ ok: false, code: "BAD_REQUEST", error: `the request's parameters are ${bytes} bytes; the wallet takes at most ${MAX_REQUEST_BYTES}` });
@@ -342,7 +359,7 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
         fillHolds.set(fillTarget, id);
         answer = (v) => { if (fillHolds.get(fillTarget) === id) fillHolds.delete(fillTarget); resolve(v); };
       }
-      pending.set(id, { origin, method, params, resolve: answer, first: sites.isNewOrigin(origin) });
+      pending.set(id, { origin, method, params, resolve: answer, first: sites.isNewOrigin(origin), ...(page ? { page } : {}) });
       sites.loadKnown();   // a load that failed is tried again; never awaited
       showQueueBadge();
       // Raise the clear-signing window. If it can't open (rare), the request still sits in the
@@ -361,10 +378,17 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
   // the window once the queue is EMPTY, so this rejects exactly the genuinely un-actioned requests.
   function approvalClosed(): void {
     if (pending.size) {
-      for (const [, p] of pending) { try { p.resolve({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" }); } catch { /* no-op */ } }
+      for (const [, p] of pending) { try { p.resolve(CLOSED); } catch { /* no-op */ } }
       pending.clear();
       showQueueBadge();
     }
+  }
+  function pageGone(page: object): void {
+    leftPages.add(page);
+    const its = [...pending].filter(([, p]) => p.page === page);
+    if (!its.length) return;
+    for (const [id, p] of its) { pending.delete(id); p.resolve(LEFT); }
+    showQueueBadge();
   }
 
   // Reset the idle auto-lock ONLY on genuine USER ACTIVITY (the wallet's own pages); never on a pure read/poll, and never
@@ -375,7 +399,7 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
     if (!READ_ONLY_METHODS.has(msg.method)) wallet.touch();
     return runPopupMethod(popupContext, msg.method, msg.args ?? []);
   }
-  async function fromPage(origin: string, msg: any, reply: (v: unknown) => void): Promise<void> {
+  async function fromPage(origin: string, msg: any, reply: (v: unknown) => void, page?: object): Promise<void> {
     // Per-origin permission queries (EIP-2255-style), origin-scoped + silent: getPermissions reads
     // THIS origin's own grant; revokePermissions drops THIS origin's own consent. Both are keyed on
     // the unforgeable sender origin, so a page can neither see nor revoke another origin's grant; no
@@ -416,7 +440,7 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
       }
     }
     const connected = msg.method === "signinWithCsd" && !!(await sites.getConsents())[origin];
-    const res = await queueDappRequest(origin, msg.method, msg.params, connected);
+    const res = await queueDappRequest(origin, msg.method, msg.params, connected, page);
     reply(res);
   }
   // The idle lock: a wallet unlocked before it and locked after it tells the connected sites.
@@ -425,5 +449,5 @@ export function startBroker({ wallet, store, ready, shell, defaultsNotice }: Bro
     await wallet.autoLock(AUTO_LOCK_MS);
     if (wasUnlocked && !(await wallet.status()).unlocked) { await emitConnected("accountsChanged", []); await emitConnected("disconnect", { reason: "idle-lock" }); } // idle-lock → tell pages
   }
-  return { fromWallet, fromPage, approvalClosed, autoLock };
+  return { fromWallet, fromPage, pageGone, approvalClosed, autoLock };
 }
