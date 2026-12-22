@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>A heavy site</title></head>
+<body style="margin: 0; background: #123">
+<canvas id="c" width="1080" height="2000" style="width: 100%"></canvas>
+<script>
+// Keeps its main thread and three Workers busy, draws at every frame and holds 200 MB.
+const hold = Array.from({ length: 25 }, () => new Float64Array(1 << 20).fill(1.5));
+for (let i = 0; i < 3; i++) new Worker(URL.createObjectURL(new Blob(["let x = 0; for (;;) x += Math.sqrt(x + 1);"])));
+const g = document.getElementById("c").getContext("2d"); let n = 0;
+(function draw() { const t = performance.now(); for (let i = 0; i < 300; i++) { g.fillStyle = `hsl(${(n * 7 + i) % 360} 80% 50%)`; g.fillRect((i * 97 + n * 3) % 1080, (i * 53) % 2000, 90, 90); } while (performance.now() - t < 12) hold[n % 25][n % 1000] += 1; n++; requestAnimationFrame(draw); })();
+</script>
+</body>
+</html>

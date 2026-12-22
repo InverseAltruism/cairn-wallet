@@ -310,6 +310,9 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   `claims.ts`), CairnX record builders (`cairnx.ts`), endpoints and sign-in rules.
 - `src/popup/`: `popup.ts` and one `popup-*.ts` module per view, `approve.ts` (the clear-signing window),
   `clearsign.ts` (pure formatters). `tiles.ts` draws the Cairn mark only for the pinned CAIRN deploy.
+- `src/phone/`, `android/`: the Android shell, which has no screens yet: the phone's worker, stores, provider script and
+  stand-ins for the pages' host module, and the Kotlin app around them (`docs/ANDROID.md`). None of it is in the
+  extension.
 - `src/vendor/`: the csd-sdk bundle, and cairn-ui (avatar, theme, fonts, logos; the mark's one home is `mark.svg`)
   with its own PROVENANCE.json, checked by scripts/check-ui-vendor.mjs.
 - `public/`: the manifest and the generated icons. `store/`: the Chrome Web Store kit.
@@ -322,7 +325,7 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   `test/wallet-0270-hygiene.test.mjs`; stays at the root). `docs/PROVIDER.md`: the rest of the provider contract for
   application developers; its last section names the file that holds each number it states.
 - `docs/ARCHITECTURE.md` (per-module detail, runtime footprint, deviations) and `docs/TESTING.md` (runner, helpers,
-  CI, the release workflow).
+  CI, the release workflow). `docs/ANDROID.md`: the Android shell, its rules, its build and how it is measured.
 - Design notes: `docs/DESIGN-namespv-scaling.md` (header store, anchor table, name verification),
   `docs/DESIGN-fill-lanes.md` (what each fill lane proves, what stays resolver-trusted),
   `docs/DESIGN-inclusion-reconcile.md` (how sent transactions settle), `docs/DESIGN-viafill.md` (names bought
