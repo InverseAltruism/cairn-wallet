@@ -90,13 +90,21 @@ class Phone(
             open != null -> { open.raise(); opened(true) }
             else -> {
                 site?.cover()
-                approval = Approval(activity, { !stopped }, { within, it -> walletView("approve.html", within) { it.done() } }, opened) { empty ->
-                    approval = null
-                    site?.uncover()
+                approval = Approval(activity, { !stopped }, { within, it -> walletView("approve.html", within) { it.done() } }, { there ->
+                    if (!there) uncover()
+                    opened(there)
+                }) { empty ->
+                    uncover()
                     core.closed(empty)
                 }.also { it.start() }
             }
         }
+    }
+
+    /** There is no approval any more: the page beneath goes on. */
+    private fun uncover() {
+        approval = null
+        site?.uncover()
     }
 
     override fun raise() { approval?.raise() }

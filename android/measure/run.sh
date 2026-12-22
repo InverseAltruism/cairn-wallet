@@ -45,6 +45,7 @@ approval() { ITEM=5; start; wallet
   echo "- taps 100, 400 and 650 ms after its floor began, and one after 2500"; clear_; do_ floor "100 400 650 2500"; ask connect "cairn.requestPermissions()"; sleep 5; lines "tap|approve (on|off)"
   echo "- Back"; ask; sh_ input keyevent BACK; sleep 2; said; top
   echo "- left, and opened by its icon; then a tap"; ask; sh_ input keyevent HOME; sleep 2; icon; sleep 5; top; approve; sleep 6; said
+  echo "- left just before the page asks, and opened by its icon; then a tap"; clear_; do_ site "https://site-a.test/"; sleep 3; do_ js "setTimeout(() => ask('signIn', cairn.signInWithCsd({nonce:'abcdefgh1234',newKey:true})), 300); 1"; sh_ input keyevent HOME; sleep 5; said; icon; sleep 5; top; approve; sleep 6; said
   echo "- a link opened from elsewhere; then a tap"; ask; quiet sh_ "am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d web+csd:alice $P"; sleep 5; top; approve; sleep 6; said
   echo "- the same where Android keeps no activity that is left"; sh_ settings put global always_finish_activities 1; ask; sh_ input keyevent HOME; sleep 3; icon; sleep 6; top; said; sh_ settings put global always_finish_activities 0; }
 policy() { ITEM=6; start; for how in with parent without; do do_ policy $how; quiet until_ "MEASURE 6 $how violations"; done; lines "MEASURE 6 " 900; }

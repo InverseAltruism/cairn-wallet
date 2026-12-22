@@ -30,6 +30,9 @@ android {
         getByName("debug").assets.directories.add(rootDir.resolve("../dist-phone-measure").path)
     }
 
+    // Android's classes do nothing in the unit tests, where they would throw.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     // AGP otherwise puts an encrypted dependency list into the APK signing block; the encryption is randomised, so two
     // builds of the same source would differ, and only Google can read it.
     dependenciesInfo {

@@ -78,7 +78,8 @@ class ApprovalActivity : Activity() {
 }
 
 /** One approval, from the Worker's asking for it until the user or its page closes it. [front]: whether [from] is in front;
- *  [closed] is told whether the page did, having found no request. */
+ *  [answer] is told once whether the window came up, and [closed], if it did, whether the page closed it, having found no
+ *  request. */
 class Approval(private val from: Activity, private val front: () -> Boolean, private val make: (Activity, Approval) -> WalletView, private var answer: ((Boolean) -> Unit)?, private val closed: (Boolean) -> Unit) {
     private var sheet: ApprovalActivity? = null
     private var empty = false
@@ -93,11 +94,12 @@ class Approval(private val from: Activity, private val front: () -> Boolean, pri
     fun raise() { sheet?.raise() }
     fun cover(on: Boolean) { sheet?.cover(on) }
 
-    /** Ends it: the window, or the wait for one. */
+    /** Ends it: the window, or the wait for one. One that never came up was closed by nobody: it is answered as not opened,
+     *  and what waits is asked for again at the return; [closed] would refuse it. */
     fun close() {
         sheet?.also { return it.finish() }
         if (waiting === this) waiting = null
-        answer?.also { answer = null }?.invoke(false)
+        answer?.also { answer = null; return it(false) }
         closed(empty)
     }
 
