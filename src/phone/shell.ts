@@ -119,7 +119,8 @@ export function startPhone(port: AppPort, ownOrigin: string): void {
       registry.remove(page.origin, page);
       broker.pageGone(page);
     },
-    closed: () => { open = false; showing = null; broker.approvalClosed(); },
+    // Its page closes itself when it finds no request; one that came since was seen by nobody, and is asked for anew.
+    closed: (m) => { open = false; showing = null; if (!m.empty) broker.approvalClosed(); else if (queued) void show(); },
     lock: (m) => { ready.then(lock).catch(logged("the lock")).finally(() => post({ k: "done", id: m.id })); },
     // What waited while the app was behind is asked now; the app opens no approval of its own accord.
     front: (m) => { ready.then(() => (m.lock ? lock() : broker.autoLock())).then(() => { if (queued && !open) void show(); }).catch(logged("the return to the front")).finally(() => post({ k: "done", id: m.id })); },

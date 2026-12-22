@@ -45,7 +45,8 @@ export function phoneApp({ files = { local: new Map(), forced: new Map() }, show
       return r;
     },
     gone: (page) => post({ k: "gone", page }),
-    closed: () => post({ k: "closed" }),
+    /** The approval is closed: by the user, or, `empty`, by its own page, which found no request. */
+    closed: (empty = false) => post({ k: "closed", empty }),
     lock: () => whenDone({ k: "lock" }),
     front: (lock = false) => whenDone({ k: "front", lock }),
   };

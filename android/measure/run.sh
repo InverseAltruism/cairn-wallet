@@ -24,7 +24,8 @@ approve() { do_ ajs "document.getElementById('btn-approve').getBoundingClientRec
   local d h; d=$(sh_ wm density | grep -oE '[0-9]+' | tail -1); h=$(sh_ wm size | grep -oE '[0-9]+$' | tail -1); sh_ input tap $(python3 -I -c "x,y=map(float,'$at'.split()); print(round(x*$d/160), round($h-$h*9//10+y*$d/160))"); }
 
 core() { ITEM=1; start; lines "Worker runs|FATAL"; }
-worker() { ITEM=1; start; wallet; do_ screens popup.html; do_ site "https://site-a.test/heavy.html"; sleep 5; sleep $((60 * ${MINUTES:-30})); lines "ticks="; uptime; }
+worker() { ITEM=1; start; wallet; do_ screens popup.html; do_ site "https://site-a.test/heavy.html"; local third=$((20 * ${MINUTES:-30})) # the second third with an approval in front
+  sleep $third; do_ js "cairn.signInWithCsd({nonce:'abcdefgh1234',newKey:true}); 1"; sleep $third; sh_ input keyevent BACK; sleep $third; lines "ticks=|queued"; uptime; }
 sign() { ITEM=1; start; wallet; do_ sign "5 hidden"; quiet until_ "signed hidden" 180; do_ attach; sleep 1; do_ sign "5 visible"; quiet until_ "signed visible" 180; lines "sign (hidden|visible)"; uptime; }
 procs_() { ITEM=3; start; wallet; do_ site "https://site-a.test/"; sleep 4; do_ procs; sleep 1; lines "procs "; echo "app and renderers: $(procs)"
   for which in sites wallet; do clear_; [ $which = wallet ] && ask; do_ kill $which; sleep 5; lines "gone|restarted|page .* ended|answer signIn|FATAL" 300; echo "after the $which' process ended: $(procs) $(unlocked)"; done; }

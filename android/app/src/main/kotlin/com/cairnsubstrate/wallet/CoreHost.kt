@@ -89,7 +89,8 @@ class CoreHost(context: Context, private val files: WalletFiles, root: File, pri
         post(JSONObject().put("k", "gone").put("page", page))
     }
 
-    fun closed() = post(JSONObject().put("k", "closed"))
+    /** The approval is closed; [empty]: by its own page, which found no request. */
+    fun closed(empty: Boolean) = post(JSONObject().put("k", "closed").put("empty", empty))
 
     fun lock(then: () -> Unit) = post(JSONObject().put("k", "lock").put("id", asked(done, then)))
 

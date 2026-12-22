@@ -90,10 +90,10 @@ class Phone(
             open != null -> { open.raise(); opened(true) }
             else -> {
                 site?.cover()
-                approval = Approval(activity, { !stopped }, { within, it -> walletView("approve.html", within) { it.close() } }, opened) {
+                approval = Approval(activity, { !stopped }, { within, it -> walletView("approve.html", within) { it.done() } }, opened) { empty ->
                     approval = null
                     site?.uncover()
-                    core.closed()
+                    core.closed(empty)
                 }.also { it.start() }
             }
         }

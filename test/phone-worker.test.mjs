@@ -6,14 +6,15 @@
 //   (3) a lock tells the wallet's pages and the connected site's page, by its own page number; a page of another site and
 //       one that has left are told nothing;
 //   (4) `approvalOpen`: a stopped app answers `opened: false`, the request stays queued and is asked for on the return; a
-//       request put back for its second click then is refused only once the approval is closed;
+//       request put back for its second click then is refused only once the approval is closed; one that comes while the
+//       approval's page closes itself, having found nothing, is asked for anew;
 //   (5) a page that leaves ends its request; the other page's is approved, signs and is sent;
 //   (6) a message under the wallet's own origin is dropped; one under another is answered;
 //   (7) the store gives no answer: a write ends in NoAnswer after 4 s and the app drops it; one that waited 3 s is made;
 //   (8) a lock asked for while a payment is signed waits for it: the payment is sent, then the wallet is locked;
 //   (9) the return to the front locks first when the app says so, and `done` comes after.
 // Mutations (each red): AccountVault's count in a session store alone and `session: null` -> 1; the two folders one -> 2; the
-// `locked` message left out -> 3; `open` left true on `opened: false`, or `front` not asking -> 4; `gone` not passed on -> 5;
+// `locked` message left out -> 3; `open` left true on `opened: false`, or `front` not asking, or `empty` not looked at -> 4; `gone` not passed on -> 5;
 // the own-origin line out -> 6; `by` not sent -> 7; `lock` not waiting -> 8.
 // Run: npx tsx test/phone-worker.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -106,6 +107,18 @@ const queue = async (app) => (await app.wallet("pending")).result;
   app.closed();
   await until(() => s.reply !== undefined);
   check(`(4) closed, what waits is refused (${s.reply.code})`, s.reply.code === "APPROVAL_CLOSED" && (await queue(app)).length === 0);
+  const first = app.page(1, SITE, "connect");
+  await until(async () => (await queue(app)).length === 1);
+  await app.wallet("resolve", (await queue(app))[0].id, true, addr);
+  const none = (await queue(app)).length, next = app.page(1, SITE, "signinWithCsd", { nonce: "abcdefgh1234", newKey: true });
+  await until(async () => (await queue(app)).length === 1);
+  const shows = app.seen.shows;
+  app.closed(true);
+  await settle();
+  check(`(4) the approval's page found nothing (${none}) and closed itself as the next request came: it is not refused, and is asked for (${next.reply?.code ?? "waits"}, ${app.seen.shows - shows})`, first.reply?.ok === true && none === 0 && next.reply === undefined && app.seen.shows === shows + 1);
+  app.closed();
+  await until(() => next.reply !== undefined);
+  check(`(4) closed by the user, that one is refused (${next.reply.code})`, next.reply.code === "APPROVAL_CLOSED");
 }
 {
   const { app, addr } = await phone({ funded: true });

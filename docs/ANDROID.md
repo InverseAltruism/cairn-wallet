@@ -43,7 +43,9 @@ in the maintainers' notes.
 - **The approval's page is given the focus when its window opens.** Else the user's first tap brings the focus, and
   `approve.ts` drops a click that brings the focus back: every approval would take two taps.
 - **An approval Android takes away comes back.** Opening the app by its icon or a link clears what lies over its activity;
-  only Back, Reject and the page's own close end a request (`Approval.taken`).
+  only Back and Reject end a request (`Approval.taken`).
+- **The approval's page closes itself when it finds no request, and that refuses nothing.** A site that asks again some
+  milliseconds after an answer is asked for anew (`closed` with `empty`, `src/phone/shell.ts`).
 - **The origin and the main-frame flag are WebView's**, never the message's. The listener's rule is `*`, since one for https
   alone leaves out a site on a port; what is not https is dropped in the code. A message of bytes is dropped before it is
   read as text, which throws.

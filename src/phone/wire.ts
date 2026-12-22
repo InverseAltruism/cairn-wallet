@@ -19,7 +19,7 @@ export type ToApp =
   | { k: "done"; id: number };
 /** What the app process sends. `wallet`: a message of one of the wallet's own pages; `page`: one of a site's page, with
  *  the number the app gave that page and the origin WebView named (an empty `body`: the page is there, and asks nothing
- *  yet); `gone`: that page was left; `closed`: the approval; `lock`: lock now; `front`: the app is in front again, after
+ *  yet); `gone`: that page was left; `closed`: the approval, by the user, or, `empty`, by its own page; `lock`: lock now; `front`: the app is in front again, after
  *  longer than the user allows where `lock` says so. The last two are answered `done`. */
 export type FromApp =
   | ({ k: "store"; id: number } & StoreAnswer)
@@ -27,6 +27,6 @@ export type FromApp =
   | { k: "wallet"; id: number; body: string }
   | { k: "page"; id: number; page: number; origin: string; body: string }
   | { k: "gone"; page: number }
-  | { k: "closed" }
+  | { k: "closed"; empty: boolean }
   | { k: "lock"; id: number }
   | { k: "front"; id: number; lock: boolean };

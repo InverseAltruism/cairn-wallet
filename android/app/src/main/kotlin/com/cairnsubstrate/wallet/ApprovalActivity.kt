@@ -77,9 +77,11 @@ class ApprovalActivity : Activity() {
     }
 }
 
-/** One approval, from the Worker's asking for it until the user closes it. [front]: whether [from] is in front. */
-class Approval(private val from: Activity, private val front: () -> Boolean, private val make: (Activity, Approval) -> WalletView, private var answer: ((Boolean) -> Unit)?, private val closed: () -> Unit) {
+/** One approval, from the Worker's asking for it until the user or its page closes it. [front]: whether [from] is in front;
+ *  [closed] is told whether the page did, having found no request. */
+class Approval(private val from: Activity, private val front: () -> Boolean, private val make: (Activity, Approval) -> WalletView, private var answer: ((Boolean) -> Unit)?, private val closed: (Boolean) -> Unit) {
     private var sheet: ApprovalActivity? = null
+    private var empty = false
 
     /** Opens the window, unless it is there. */
     fun start() {
@@ -96,7 +98,13 @@ class Approval(private val from: Activity, private val front: () -> Boolean, pri
         sheet?.also { return it.finish() }
         if (waiting === this) waiting = null
         answer?.also { answer = null }?.invoke(false)
-        closed()
+        closed(empty)
+    }
+
+    /** Its page asks to be closed. */
+    fun done() {
+        empty = true
+        close()
     }
 
     /** The app is left: a window that has not been there yet does not come up. */
@@ -104,7 +112,7 @@ class Approval(private val from: Activity, private val front: () -> Boolean, pri
 
     internal fun page(activity: Activity) = make(activity, this)
     internal fun opened(by: ApprovalActivity) { sheet = by; answer?.also { answer = null }?.invoke(true) }
-    internal fun over() { sheet = null; closed() }
+    internal fun over() { sheet = null; closed(empty) }
     /** [ended]: Android does not make the window again of its own accord. */
     internal fun taken(ended: Boolean) {
         sheet = null
