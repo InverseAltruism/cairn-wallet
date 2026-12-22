@@ -223,6 +223,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   new-form address in a wallet of 24 words (`words.ts` `newFormNext`; 24 words come only from 0.4.1 on), else as before
   (test/born-pq.test.mjs). An entered key whose address is its own new-form address is kept with `source`
   "secrets" (`addNewKey`, `importNewKey`).
+- `shellwords.ts`: how the wallet's sentences name the program it runs in ("restart the browser and try again"); the
+  phone's build puts `src/phone/shellwords.ts` in its place.
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
   salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
   accounts with a new key only. Version 1 is kept for good from 0.4.1: it also reads, joins and carries through every

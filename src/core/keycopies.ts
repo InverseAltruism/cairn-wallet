@@ -3,6 +3,7 @@
 // written, and both are joined when they are read, so a write that one place lost is made up from the other.
 import { openWith, sealWith, type Vault } from "./keystore.js";
 import type { ClearableStore, Store } from "./storage.js";
+import { RESTART } from "./shellwords.js";
 import { NoAnswer } from "./strictstore.js";
 import { emptyKeys, joinKeys, keysText, readKeys, type WalletKeys } from "./walletkeys.js";
 import { isValidMnemonic } from "./account.js";
@@ -11,7 +12,7 @@ export const WALLET_KEYS_KEY = "walletKeys";
 /** The forced copy goes by the vault's salt too: chrome.storage.local can be lost whole, the vault with it, and then this
  *  copy is all that is left of that wallet. One made after it does not write over it; a reset deletes every one. */
 export const strictNameOf = (salt: string): string => `${WALLET_KEYS_KEY}:${salt}`;
-const UNREAD = "the wallet's storage could not be read; restart the browser and try again", NEWER = "a newer version of this wallet stored its new keys here; update the wallet and try again";
+const UNREAD = `the wallet's storage could not be read; ${RESTART} and try again`, NEWER = "a newer version of this wallet stored its new keys here; update the wallet and try again";
 /** The vault's key with the salt and iteration count it was derived with; the salt also says whose copy it is. */
 export interface VaultSeal { key: CryptoKey; salt: string; iter: number }
 

@@ -2,13 +2,14 @@
 // before the operating system has written, so a power cut can take back a write it confirmed (seen at the system call:
 // 5 of 5 strict writes forced to the disk, 0 of 5 of chrome.storage.local). Used for the one thing that must not be
 // lost that way (keycopies.ts). A database of its own: an older release deletes the header store's when it is newer.
+import { RESTART, STORAGE } from "./shellwords.js";
 import type { ClearableStore } from "./storage.js";
 
 const DB = "cairn-wallet-keys", TABLE = "kv";
 /** How long a database that gives no answer is waited for: every unlock and worker start reads through it. */
 const LIMIT_MS = 4_000;
 /** The database gave no answer in time. A write given up on before its transaction began is never made. */
-export class NoAnswer extends Error { constructor() { super("the browser's storage did not answer; restart the browser and try again"); this.name = "NoAnswer"; } }
+export class NoAnswer extends Error { constructor() { super(`${STORAGE} did not answer; ${RESTART} and try again`); this.name = "NoAnswer"; } }
 
 function open(factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise((res, rej) => {

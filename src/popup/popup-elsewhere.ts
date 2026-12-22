@@ -6,6 +6,7 @@
 // while a copy of what the wallet keeps about its new keys was not read (status `keysProblem`).
 import type { KeysProblem } from "../core/keycopies.js";
 import type { SearchState } from "../core/restore.js";
+import { A_RESTART } from "../core/shellwords.js";
 import { escapeHtml } from "./clearsign.js";
 import { enterFieldHtml, wireEnterField } from "./enterfield.js";
 import { followSearch } from "./popup-accounts.js";
@@ -31,7 +32,7 @@ function paint(id: "key-elsewhere" | "key-claimed" | "receive-elsewhere" | "keys
 
 /** What was not read, by status `keysProblem` (core/keycopies.ts KeysProblem), for the line's Details. */
 const NOT_READ: Record<KeysProblem, string> = {
-  unread: "a copy gave no answer; a restart of the browser may let it be read",
+  unread: `a copy gave no answer; ${A_RESTART} may let it be read`,
   newer: "a copy was written by a later version of this wallet, which this one does not read",
   damaged: "no copy of it opens",
 };

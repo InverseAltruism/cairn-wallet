@@ -9,6 +9,7 @@ import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normal
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
+import { RESTART } from "./shellwords.js";
 import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, isSecret, joinKeys, nextNewIndex, sameKeys, searchMarked, type MadeFrom, type Source, type WalletKeys } from "./walletkeys.js";
 import { keyOfSecret, newAccountOf, newAddressOf, type HeldForKeys } from "./newkeys.js";
@@ -620,7 +621,7 @@ export class AccountVault {
     const own = parsed.accounts.map((x) => this.acct(x.priv, x.label || "Account", { index: x.index, imported: x.imported }));
     const accts = [...own, ...newOnlyOf(own, keys)];
     // A document without any account (corrupt, or forged) opens nothing (audit KEY-7).
-    if (accts.length === 0) throw new Error(this.copies.problem === null ? "corrupt vault (no accounts)" : "this wallet's accounts could not be read; restart the browser and try again");
+    if (accts.length === 0) throw new Error(this.copies.problem === null ? "corrupt vault (no accounts)" : `this wallet's accounts could not be read; ${RESTART} and try again`);
     const at = accts.find((a) => keys.open !== null && same(a.addr, keys.open)) ?? own[Math.min(Math.max(0, parsed.active ?? 0), own.length - 1)] ?? accts[0]!;
     // next free derivation index = max stored HD index + 1 (covers older v2 vaults
     // written before nextIndex was tracked, and stays correct after removals).
