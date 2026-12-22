@@ -26,6 +26,10 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | Test | Covers |
 |---|---|
 | `sig-vectors.test.mjs` | csd-vectors' signature encodings through both signature checks in `spvbind.ts`, the only ones in `src/` |
+| `broker-page-gone.test.mjs` | a page that is left: its waiting requests are refused, another page's of the same site stay, and what is being signed ends as it would |
+| `phone-worker.test.mjs` | the phone's worker over a stand-in app: a wallet made, locked and opened through the file store, a write given up on, an approval opened, closed and asked again, pages by number, a lock that waits for a payment |
+| `phone-pages.test.mjs` | the phone's stand-in for the pages' host module and its provider script: calls, the re-arm, a lock answered once it is drawn; no provider in a frame or a sandboxed page, a goodbye when the page is left |
+| `phone-build.test.mjs` | `dist-phone/`: what it holds and does not, the manifest's policy, and the extension's build byte for byte the same with and without it |
 | `selftest.ts` | golden vectors, a real on-chain signature against a recomputed sighash, vault downgrade resistance, HD derivation, the fee-cap lock |
 | `pentest.ts` | source-scan tripwires |
 | `extension-boundary.ts` | the real background message gate |

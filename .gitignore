@@ -20,3 +20,5 @@ cairn-wallet-store-*.zip.sha256
 .claude/
 dist-test/
 cairn-wallet-test-*
+dist-phone/
+dist-phone-measure/

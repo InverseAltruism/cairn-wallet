@@ -32,7 +32,7 @@ mountThemeControl(document, (globalThis as { CairnTheme?: CairnThemeApi }).Cairn
 render();
 // A lock from elsewhere (the clock, another window) ends the session: the popup draws the locked screen, which wipes what
 // it showed or held of a secret (render).
-onLocked(() => { void render(); }); // MUTATE_NO_LOCK_LISTENER
+onLocked(() => render()); // MUTATE_NO_LOCK_LISTENER
 // the tab widths change once Geist has loaded
 void document.fonts?.ready.then(syncNav);
 if (EXT) setInterval(renderPending, 1500);

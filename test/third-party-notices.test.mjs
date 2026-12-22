@@ -31,5 +31,5 @@ check("each package and version is listed once", text.match(/^== .* ==$/gm).leng
 check("Paul Miller's MIT notice is in it", /Copyright \(c\) 20\d\d Paul Miller/.test(text) && /Permission is hereby granted, free of charge/.test(text));
 check("Project Nayuki's MIT notice for the QR generator is in it", /Copyright \(c\) Project Nayuki\. \(MIT License\)/.test(text) && /The above copyright notice and this permission notice shall be included/.test(text));
 const build = readFileSync(join(ROOT, "build.mjs"), "utf8");
-check("build.mjs writes it into its output folder (dist/, or dist-test/ for a test build)", /writeFileSync\(`\$\{OUT\}\/THIRD-PARTY-LICENSES\.txt`, thirdPartyNotices\(\)\)/.test(build) && /^const OUT = profile \? "dist-test" : "dist";$/m.test(build));
+check("build.mjs writes it into its output folder (dist/, dist-test/ for a test build, dist-phone/ for the phone's)", /writeFileSync\(`\$\{OUT\}\/THIRD-PARTY-LICENSES\.txt`, thirdPartyNotices\(\)\)/.test(build) && /^const OUT = PHONE \? "dist-phone" : profile \? "dist-test" : "dist";$/m.test(build));
 done("third-party-notices");

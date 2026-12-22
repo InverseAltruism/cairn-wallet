@@ -48,6 +48,11 @@ The build, plus the tripwires that abort it:
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
 (esbuild define `__WALLET_VERSION__`).
 
+`node build.mjs --phone` writes `dist-phone/`, what the Android app packs (`scripts/build-phone.mjs`, `docs/ANDROID.md`):
+the same pages with two modules of `src/phone/` in the place of the extension's, the phone's worker and its provider
+script. It keeps the signer isolation above, holds no `chrome` call and changes nothing in `dist/`
+(test/phone-build.test.mjs).
+
 ## The worker: the broker (`src/worker/`) and the extension's shell (`src/background.ts`)
 
 The code that runs beside the `Wallet` in any shell's worker is `src/worker/`, which names no host object (the same

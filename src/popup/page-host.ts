@@ -27,9 +27,9 @@ export function onRearm(rearm: () => void): void {
     reply({ ok: true });
   });
 }
-/** Runs `locked` when the unlocked session ended, whoever ended it. */
-export function onLocked(locked: () => void): void {
-  chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined) locked(); });
+/** Runs `locked` when the unlocked session ended, whoever ended it; what it returns ends when the page shows no more of it. */
+export function onLocked(locked: () => unknown): void {
+  chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined) void locked(); });
 }
 /** Whether the wallet may reach `origins` (host-match patterns), asking the user where the shell needs his consent. */
 export async function allowOrigins(origins: string[]): Promise<boolean> {

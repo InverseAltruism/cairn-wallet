@@ -7,6 +7,7 @@ import { UI_SHIP, UI_VENDOR_DIR, verifyUiVendor } from "./scripts/check-ui-vendo
 import { thirdPartyNotices } from "./scripts/third-party-notices.mjs";
 import { netViolations } from "./scripts/check-net.mjs";
 import { NEVER_FETCHED, hostCoverage, localNodeOf, loopbackMismatch, sourceHosts } from "./scripts/check-hosts.mjs";
+import { isSignerCode } from "./scripts/signer-code.mjs";
 import { appendFileSync, cpSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
 // F12 tripwire: the popup-isolation argument rests on the extension having NO external message
@@ -35,16 +36,17 @@ const PKG_VERSION = JSON.parse(readFileSync("package.json", "utf8")).version;
 
 // A test build: `--profile <file>`, the one argument, moves the per-network values to a private test network and marks
 // the package (scripts/netprofile.mjs; docs/TESTING.md, "The test build"), into dist-test/. Without it this is the store
-// build into dist/, and nothing of the profile's code runs.
-const ARGS = process.argv.slice(2);
-if (!(ARGS.length === 0 || (ARGS.length === 2 && ARGS[0] === "--profile"))) {
-  console.error("✗ build aborted: usage: node build.mjs [--profile <file>]");
+// build into dist/, and nothing of the profile's code runs. `--phone` builds the phone's web parts into dist-phone/
+// instead (scripts/build-phone.mjs).
+const ARGS = process.argv.slice(2), PHONE = ARGS.length === 1 && ARGS[0] === "--phone";
+if (!(ARGS.length === 0 || PHONE || (ARGS.length === 2 && ARGS[0] === "--profile"))) {
+  console.error("✗ build aborted: usage: node build.mjs [--profile <file> | --phone]");
   process.exit(1);
 }
-const net = ARGS.length ? await import("./scripts/netprofile.mjs") : null;
+const net = ARGS.length === 2 ? await import("./scripts/netprofile.mjs") : null;
 const profile = net ? net.readProfile(ARGS[1]) : null;
 const plug = profile ? net.profilePlugin(profile) : null;
-const OUT = profile ? "dist-test" : "dist";
+const OUT = PHONE ? "dist-phone" : profile ? "dist-test" : "dist";
 
 // Source-host tripwire: every https host the wallet's source writes as a literal is admitted by connect-src and named in
 // host_permissions or the CORS list (scripts/check-hosts.mjs; test/build-host-tripwire.test.mjs).
@@ -76,6 +78,16 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
 const common = { bundle: true, target: "es2022", logLevel: "info", legalComments: "none", define: { __WALLET_VERSION__: JSON.stringify(PKG_VERSION) }, ...(plug ? { plugins: [plug.plugin] } : {}) };
+
+if (PHONE) {
+  const { buildPhone } = await import("./scripts/build-phone.mjs");
+  const wrong = await buildPhone({ common, out: OUT });
+  if (wrong) { console.error(`✗ build aborted: ${wrong}`); process.exit(1); }
+  copyPages();
+  abortOnExternalSurface(OUT, "the built file");
+  console.log(`✓ built ${OUT}/: what the Android app packs (docs/ANDROID.md)`);
+  process.exit(0);
+}
 
 // MV3 service worker cannot dynamic-import: background, approve and upgrade stay single-file.
 const workerBuild = await esbuild.build({ ...common, entryPoints: { background: "src/background.ts", approve: "src/popup/approve.ts", upgrade: "src/popup/upgrade.ts" }, format: "esm", outdir: OUT, splitting: false, metafile: true });
@@ -121,7 +133,6 @@ if (plug) {
   // extension before any import reaches the Wallet or the signer (devshim.ts), and holds the Wallet by design.
   // Known limits: an import() of a computed specifier is in no metafile; an external import (the build marks none)
   // names no output, so the walk cannot look inside it.
-  const isSignerCode = (input) => input === "src/vendor/csd-slh.js" || /(^|\/)node_modules\/(@inversealtruism\/csd-slh|@noble\/post-quantum)\//.test(input);
   const DEV_SHIM = "src/popup/devshim.ts", BRIDGE = "src/popup/popup-bridge.ts";
   const shimOut = Object.keys(popupBuild.metafile.outputs).find((k) => popupBuild.metafile.outputs[k].entryPoint === DEV_SHIM);
   const shimImporters = Object.entries(popupBuild.metafile.inputs).filter(([, v]) => v.imports.some((i) => i.path === DEV_SHIM)).map(([k]) => k);
@@ -154,19 +165,14 @@ if (plug) {
   const text = releaseManifestText(readFileSync("public/manifest.json", "utf8"), PKG_VERSION);
   writeFileSync(`${OUT}/manifest.json`, profile ? `${JSON.stringify(net.markManifest(JSON.parse(text), profile), null, 2)}\n` : text);
 }
-cpSync("src/popup/popup.html", `${OUT}/popup.html`);
-cpSync("src/popup/approve.html", `${OUT}/approve.html`);
-cpSync("src/popup/help-server.html", `${OUT}/help-server.html`);
-cpSync("src/popup/popup.css", `${OUT}/popup.css`);
-if (profile) appendFileSync(`${OUT}/popup.css`, net.markCss(profile));
-cpSync("src/popup/upgrade.html", `${OUT}/upgrade.html`);
-cpSync("src/popup/upgrade.css", `${OUT}/upgrade.css`);
-cpSync("src/popup/icons.svg", `${OUT}/icons.svg`);
-cpSync("src/popup/icons.LICENSE.txt", `${OUT}/icons.LICENSE.txt`);
-// esbuild drops comments (legalComments "none"), so the bundled MIT code's notices ship as their own file.
-writeFileSync(`${OUT}/THIRD-PARTY-LICENSES.txt`, thirdPartyNotices());
-// cairn-ui (tokens, fonts, theme scripts, the avatar's stylesheet): shipped only when every vendored byte matches its PROVENANCE.json.
-{
+copyPages();
+/** The pages' own files, for the extension and the phone alike. */
+function copyPages() {
+  for (const f of ["popup.html", "approve.html", "help-server.html", "popup.css", "upgrade.html", "upgrade.css", "icons.svg", "icons.LICENSE.txt"]) cpSync(`src/popup/${f}`, `${OUT}/${f}`);
+  if (profile) appendFileSync(`${OUT}/popup.css`, net.markCss(profile));
+  // esbuild drops comments (legalComments "none"), so the bundled MIT code's notices ship as their own file.
+  writeFileSync(`${OUT}/THIRD-PARTY-LICENSES.txt`, thirdPartyNotices());
+  // cairn-ui (tokens, fonts, theme scripts, the avatar's stylesheet): shipped only when every vendored byte matches its PROVENANCE.json.
   const problems = verifyUiVendor();
   if (problems.length) {
     console.error(`✗ build aborted: src/vendor/cairn-ui differs from its PROVENANCE.json:\n   - ${problems.join("\n   - ")}`);
