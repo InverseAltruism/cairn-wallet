@@ -1,6 +1,7 @@
 // The upgrade's page: draws upgrade-view.ts for the state of upgrade-flow.ts and binds the clicks. It holds the words only
 // while they are on the screen, and wipes them when the page is left, hidden behind a lock or closed.
-import { chrome, workerCall } from "./worker-call.js";
+import { workerCall } from "./worker-call.js";
+import { onLocked } from "./page-host.js";
 import { enterId, listText, saidOf, viewOf } from "./upgrade-view.js";
 import { wireEnterField } from "./enterfield.js";
 import { UpgradeFlow, type Step } from "./upgrade-flow.js";
@@ -92,7 +93,7 @@ root.addEventListener("submit", (e) => {
   void (act === "unlock" ? flow.unlock(password) : flow.showWords(password));
 });
 // A lock from the popup or by the clock: nothing secret stays on this page.
-chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined && flow.s.step !== "run") flow.toLocked(); });
+onLocked(() => { if (flow.s.step !== "run") flow.toLocked(); });
 // Left, the page holds no words, also in its state: the browser may hold it for back and forward, and it is drawn
 // again from the state when it is shown, with no words.
 window.addEventListener("pagehide", () => { root.replaceChildren(); typed = ""; flow.s.words = null; }); // MUTATE_WORDS_KEPT_HIDDEN

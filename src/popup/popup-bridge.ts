@@ -1,12 +1,13 @@
 // The popup's channel to the background (worker-call.ts, plus the dev path), and the one reading of a submit outcome
 // for every flow, re-exported from popup-outcome.ts.
 import { AnsweredError } from "./popup-outcome.js";
-import { EXT, workerCall } from "./worker-call.js";
+import { EXT } from "./page-host.js";
+import { workerCall } from "./worker-call.js";
 import { busy, msgChoice } from "./popup-dom.js";
 import { sentenceOf, HELD_BUTTONS } from "./sentences.js";
 import type { PopupArgs, PopupMethod } from "../popup-methods.js";
 export { refusedCopy, rejectCopy, sentenceOutcome, thrownCopy, type Outcome } from "./popup-outcome.js";
-export { chrome, EXT } from "./worker-call.js";
+export { EXT } from "./page-host.js";
 
 /** A call to the background, by a method's name in the table (popup-methods.ts); the popup's arguments are not typed by
  *  it yet. A spend answered HEIGHT_UNCONFIRMED (nothing signed) asks the user in the status line ([SIGN_HELD]): "Send

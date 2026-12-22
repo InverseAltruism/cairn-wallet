@@ -2,7 +2,8 @@
 // sites.
 import { EXPLORER_PRESETS } from "../core/explorer.js";
 import { escapeHtml } from "./clearsign.js";
-import { EXT, call, chrome } from "./popup-bridge.js";
+import { call } from "./popup-bridge.js";
+import { LOCAL_NODES, allowOrigins } from "./page-host.js";
 import { $, msg, msgAction } from "./popup-dom.js";
 import { currentRpc, currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
@@ -51,13 +52,9 @@ function originPattern(u: string): string | null {
 // common cases need no grant. The wallet refuses a remote RPC before this point (rpcAllowed);
 // a remote custom API host is not in the optional set, so the request rejects (caught, false).
 async function ensureHostAccess(urls: string[]): Promise<boolean> {
-  if (!EXT || !chrome.permissions?.request) return true;
   const origins = [...new Set(urls.map(originPattern).filter(Boolean) as string[])];
   if (!origins.length) return true;
-  try {
-    if (await chrome.permissions.contains({ origins })) return true;
-    return await chrome.permissions.request({ origins });
-  } catch { return false; }
+  try { return await allowOrigins(origins); } catch { return false; }
 }
 // The Cairn API and CairnX API on this computer, which earlier versions let a user set: each shows with a reset to
 // Cairn's server (a remote value an older version stored is not used, so it does not show).
@@ -223,7 +220,9 @@ async function selectRpc(url: string) {
   if (!granted) return msg("RPC not switched: host access denied.", "err");
   await call("setRpc", url); ($("rpc-menu") as HTMLElement).hidden = true; msg("RPC: " + url.replace(/^https?:\/\//, ""), "ok"); render();
 }
-$("btn-rpc").addEventListener("click", () => { const m = $("rpc-menu") as HTMLElement; if (m.hidden) { renderRpcMenu(); m.hidden = false; } else m.hidden = true; });
+// Beside Cairn's proxy the wallet takes a node on this device only (endpoints.ts rpcAllowed): without one there is nothing to change to.
+if (LOCAL_NODES) $("btn-rpc").addEventListener("click", () => { const m = $("rpc-menu") as HTMLElement; if (m.hidden) { renderRpcMenu(); m.hidden = false; } else m.hidden = true; });
+else ($("btn-rpc") as HTMLElement).hidden = true;
 
 // ── Explorer dropdown (header, left of RPC); choose the block explorer for activity/address links ──
 // Navigation-only: switching it changes where the explorer links point; it never grants fetch/host access (no ensureHostAccess).

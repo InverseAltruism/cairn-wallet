@@ -1,17 +1,11 @@
-// The extension pages' channel to the background and the one reading of a submit outcome, for the popup
-// (popup-bridge.ts adds its dev path) and the approval window (approve.ts). No dynamic import here: the approval
-// window is built without code splitting, so anything this module imported would ship inside approve.js.
+// The one reading of a submit outcome, for the popup (popup-bridge.ts) and the approval window (approve.ts). No dynamic
+// import here: the approval window is built without code splitting, so anything this module imported would ship inside
+// approve.js.
 
 // The background ran the method and it threw. The engine returns every outcome after a submit as a
 // value (node.ts post() never throws; test/submit-outcome.test.mjs), so a method that threw submitted
 // nothing. A broken channel (the service worker died mid-call) is the only ambiguous rejection.
 export class AnsweredError extends Error {}
-export function extensionCall(chrome: any, method: string, ...args: any[]): Promise<any> {
-  return new Promise((res, rej) => chrome.runtime.sendMessage({ kind: "popup", method, args }, (r: any) => {
-    if (chrome.runtime.lastError) return rej(new Error(chrome.runtime.lastError.message));
-    r?.ok ? res(r.result) : rej(new AnsweredError(r?.error || "error"));
-  }));
-}
 // Only SUBMIT_MAYBE_INFLIGHT and a broken channel may say "may already be in flight".
 import { fmtCsd } from "../core/cairnx.js";
 import { checkRow, escapeHtml, signInFormCheck } from "./clearsign.js";

@@ -1019,8 +1019,12 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   served answer of a name's latest lookup and is cleared on an endpoint change and on lock), `popup-panels.ts` for the sheets and their
   teardown, `popup-state.ts` for the state several views read. Source scans read the whole set through
   `scriptSource("popup.ts")` in `scripts/popup-ids.mjs`; `popup-outcome.ts` is one of them.
-- `popup-outcome.ts`: the extension channel to the background, the one reading of a submit outcome and the one
-  reading of a Reject's answer, which the popup takes through `popup-bridge.ts` and the approval window directly:
+- `page-host.ts`: what the pages ask of the shell that shows them: a call to the worker and its raw reply, the re-arm
+  before the shell raises the window, the end of the unlocked session, a host permission, closing the window, and whether
+  a node on this device can be used. No other page names an extension API (test/page-bridge.test.mjs); the phone's build
+  puts `src/phone/page-host.ts` in its place.
+- `popup-outcome.ts`: the one reading of a submit outcome and of a Reject's answer, which the popup takes through
+  `popup-bridge.ts` and the approval window directly, as it takes its calls from `worker-call.ts` (`askWorker`):
   `approve.js` is built without code splitting, so it must not import `popup-bridge.ts`, whose dev path would inline
   the Wallet; `build.mjs` aborts if it does.
 - `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere

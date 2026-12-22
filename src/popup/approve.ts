@@ -9,13 +9,13 @@ import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFie
 import type { CairnThemeApi } from "../vendor/cairn-ui/theme.js";
 import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
-import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, signInFormHtml, thrownCopy } from "./popup-outcome.js";
-import { APPROVE_REARM } from "../approve-window.js";
+import { detailsHtml, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, signInFormHtml, thrownCopy } from "./popup-outcome.js";
+import { closePage, onRearm } from "./page-host.js";
+import { askWorker } from "./worker-call.js";
 import { balanceNoteKey, sentenceOf, unspendableKey, viaText, HELD_BUTTONS, REVEAL_ANYWAY, type Unspendable } from "./sentences.js";
 /** The background's tipVia (wallet.ts). */
 type TipVia = { tip: number | null; via: string | null };
 import { netFetch } from "../core/net.js";
-const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
 // Bound a background call at 2.5s: node.get() waits up to GET_TIMEOUT_MS (12 s, net.ts), and a hung (not refused)
 // RPC must not hold the approval UI hostage. A miss degrades to null (callers fail soft).
@@ -29,7 +29,7 @@ const fontsLoaded: Promise<unknown> = Promise.race([
   new Promise((res) => setTimeout(res, 1000)),
 ]);
 
-const call = (method: string, ...args: any[]): Promise<any> => extensionCall(chrome, method, ...args);
+const call = (method: string, ...args: any[]): Promise<any> => askWorker(method, ...args);
 // What the window reads before and after the paint comes from the fields the signer signs (signfields.ts): an attest's
 // (null when the signer signs it as a fill), a proposal's, a fill's.
 const attestOf = (r: any): { proposalId: unknown; score: number; confidence: number } | null => { const a = attestFields(r?.params); return a.route === "attest" ? a : null; };
@@ -111,7 +111,7 @@ async function render() {
   if (seq !== renderSeq) return;
   if (!pend.length) {
     if (inFlight || held) { ($("view-req") as HTMLElement).hidden = true; return; }
-    window.close(); return;
+    closePage(); return;
   }
   current = pend[0];
   // The requesting origin, in full however long (a look-alike keeps its tail), set from the browser's sender origin.
@@ -906,14 +906,9 @@ $("btn-approve").addEventListener("click", () => {
   if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true);
 });
 $("btn-reject").addEventListener("click", () => { if (!($("btn-reject") as HTMLButtonElement).disabled) resolve(false); });
-// The background raises this window only after this answer (background.ts focusApprovalWindow), so the painted request
-// re-arms before the raise can put Approve under a click meant for another window. Only the extension's own tabless
-// contexts are heard; a content script's sender carries its tab.
-chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (v: unknown) => void) => {
-  if (m?.kind !== APPROVE_REARM || sender?.id !== chrome.runtime.id || sender?.tab) return;
-  rearmPainted();
-  reply({ ok: true });
-});
+// The shell raises this window only after this has run (background.ts focusApprovalWindow), so the painted request
+// re-arms before the raise can put Approve under a click meant for another window.
+onRearm(rearmPainted);
 // Follow a theme chosen in the popup's Settings while this window is open (theme.js, loaded by approve.html).
 (globalThis as { CairnTheme?: CairnThemeApi }).CairnTheme?.startSync();
 render();

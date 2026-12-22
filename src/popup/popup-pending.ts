@@ -2,6 +2,7 @@
 import { escapeHtml } from "./clearsign.js";
 import { EXT, call, rejectCopy } from "./popup-bridge.js";
 import { $, msg } from "./popup-dom.js";
+import { closePage } from "./page-host.js";
 
 // The queue the card last showed: the 1.5 s poll rewrites the card only when it changed, so a poll does not replay
 // its entrance or take the focus off Review.
@@ -25,7 +26,7 @@ export async function renderPending() {
     p.map((r: any) => `<button data-rj="${escapeHtml(String(r.id))}">Reject ${escapeHtml(String(r.method))}</button>`).join("") +
     `</div>`;
   const reviewBtn = el.querySelector<HTMLElement>("[data-review]");
-  if (reviewBtn) reviewBtn.onclick = async () => { await call("openApproval"); window.close(); };
+  if (reviewBtn) reviewBtn.onclick = async () => { await call("openApproval"); closePage(); };
   el.querySelectorAll<HTMLButtonElement>("[data-rj]").forEach((b) => b.onclick = () => { b.disabled = true; reject(b.dataset.rj!); });
 }
 // The approval window's reading of the answer (popup-outcome.ts): an approval under way in the window can take a listed

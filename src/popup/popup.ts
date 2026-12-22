@@ -1,7 +1,8 @@
 // Popup UI controller. In the extension it messages the background service worker
 // (which owns the keys); standalone (dev/E2E, no chrome.*) it drives a local Wallet
 // against localStorage so the exact UI flows can be tested in a real browser.
-import { call, chrome, EXT } from "./popup-bridge.js";
+import { call, EXT } from "./popup-bridge.js";
+import { onLocked } from "./page-host.js";
 import { $, copyText, msg } from "./popup-dom.js";
 import { syncNav } from "./popup-panels.js";
 import { render } from "./popup-render.js";
@@ -31,7 +32,7 @@ mountThemeControl(document, (globalThis as { CairnTheme?: CairnThemeApi }).Cairn
 render();
 // A lock from elsewhere (the clock, another window) ends the session: the popup draws the locked screen, which wipes what
 // it showed or held of a secret (render).
-chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined) void render(); }); // MUTATE_NO_LOCK_LISTENER
+onLocked(() => { void render(); }); // MUTATE_NO_LOCK_LISTENER
 // the tab widths change once Geist has loaded
 void document.fonts?.ready.then(syncNav);
 if (EXT) setInterval(renderPending, 1500);
